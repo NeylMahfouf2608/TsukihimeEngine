@@ -1,0 +1,64 @@
+include(FetchContent)
+
+
+set(DXHEADERS_BUILD_TEST OFF CACHE BOOL "" FORCE)
+set(DXHEADERS_BUILD_GOOGLE_TEST OFF CACHE BOOL "" FORCE)
+
+FetchContent_Declare(
+    DirectX-Headers
+    GIT_REPOSITORY https://github.com/microsoft/DirectX-Headers.git
+    GIT_TAG        v1.614.1
+    GIT_SHALLOW    TRUE
+)
+FetchContent_MakeAvailable(DirectX-Headers)
+
+set(GLFW_BUILD_DOCS     OFF CACHE BOOL "" FORCE)
+set(GLFW_BUILD_TESTS    OFF CACHE BOOL "" FORCE)
+set(GLFW_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
+
+FetchContent_Declare(
+    glfw
+    GIT_REPOSITORY https://github.com/glfw/glfw.git
+    GIT_TAG        3.4
+    GIT_SHALLOW    TRUE
+)
+FetchContent_MakeAvailable(glfw)
+set(SLANG_VERSION "2026.23.1")
+
+FetchContent_Declare(
+    slang
+    URL "https://github.com/shader-slang/slang/releases/download/v${SLANG_VERSION}/slang-${SLANG_VERSION}-windows-x86_64.zip"
+    DOWNLOAD_EXTRACT_TIMESTAMP TRUE
+)
+FetchContent_MakeAvailable(slang)
+
+add_library(Slang::Slang SHARED IMPORTED GLOBAL)
+set_target_properties(Slang::Slang PROPERTIES
+    INTERFACE_INCLUDE_DIRECTORIES "${slang_SOURCE_DIR}/include"
+    IMPORTED_IMPLIB "${slang_SOURCE_DIR}/lib/slang.lib"
+    IMPORTED_LOCATION "${slang_SOURCE_DIR}/bin/slang.dll"
+)
+
+function(tsukihime_copy_runtime_dlls target_name)
+    file(GLOB SLANG_RUNTIME_DLLS "${slang_SOURCE_DIR}/bin/*.dll")
+    add_custom_command(TARGET ${target_name} POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            ${SLANG_RUNTIME_DLLS}
+            $<TARGET_FILE_DIR:${target_name}>
+        COMMENT "Copying Slang runtime DLLs for ${target_name}"
+    )
+endfunction()
+
+
+if(TSUKIHIME_BUILD_TESTS)
+    find_package(Catch2 3 CONFIG QUIET)
+    if(NOT Catch2_FOUND)
+        FetchContent_Declare(
+            Catch2
+            GIT_REPOSITORY https://github.com/catchorg/Catch2.git
+            GIT_TAG        v3.7.1
+            GIT_SHALLOW    TRUE
+        )
+        FetchContent_MakeAvailable(Catch2)
+    endif()
+endif()

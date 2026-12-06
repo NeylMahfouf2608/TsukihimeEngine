@@ -1,0 +1,42 @@
+add_library(Arcueid STATIC
+    Arcueid.cpp
+    pch.h
+    framework.h
+    RootAllocator.h
+    LinearAllocator.h
+    Platforms/Window.h
+    Platforms/Window.cpp
+    RHI/DX12Device.h
+    RHI/DX12Device.cpp
+    RHI/DX12CommandQueue.h
+    RHI/DX12CommandQueue.cpp
+    RHI/DX12CommandContext.h
+    RHI/DX12CommandContext.cpp
+    RHI/DX12DescriptorManager.h
+    RHI/DX12DescriptorManager.cpp
+    RHI/DX12SwapChain.h
+    RHI/DX12SwapChain.cpp
+ "RHI/DX12ShaderCompiler.h" "RHI/DX12ShaderCompiler.cpp" "RHI/DX12RootSignature.h" "RHI/DX12RootSignature.cpp" "RHI/DX12Buffer.h" "RHI/DX12Buffer.cpp" "RHI/DX12PipelineState.h" "RHI/DX12PipelineState.cpp")
+target_include_directories(Arcueid
+    PUBLIC
+        ${CMAKE_SOURCE_DIR}/src
+)
+
+target_link_libraries(Arcueid
+    PUBLIC
+        Microsoft::DirectX-Headers
+        Microsoft::DirectX-Guids
+        Slang::Slang
+        glfw
+        d3d12
+        dxgi
+        dxguid
+        dxcompiler
+    PRIVATE
+        tsukihime_compiler_options
+)
+
+target_precompile_headers(Arcueid
+    PRIVATE
+        pch.h
+)
