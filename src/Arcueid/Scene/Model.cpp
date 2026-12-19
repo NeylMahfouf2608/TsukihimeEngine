@@ -84,6 +84,26 @@ namespace Arcueid::Scene {
             out.triangleCount = m.triangle_count;
             build.meshlets.push_back(out);
 
+            const meshopt_Bounds bounds = meshopt_computeMeshletBounds(
+                &localMeshletVertices[m.vertex_offset],
+                &rawMeshletTriangles[m.triangle_offset],
+                m.triangle_count,
+                &primVertices[0].position[0],
+                primVertices.size(),
+                sizeof(Vertex)
+            );
+
+            MeshletBounds mb{};
+            std::memcpy(mb.center, bounds.center, sizeof(float) * 3);
+            mb.radius = bounds.radius;
+            std::memcpy(mb.coneApex, bounds.cone_apex, sizeof(float) * 3);
+            mb.packedCone =
+                (static_cast<uint32_t>(static_cast<uint8_t>(bounds.cone_axis_s8[0]))) |
+                (static_cast<uint32_t>(static_cast<uint8_t>(bounds.cone_axis_s8[1])) << 8) |
+                (static_cast<uint32_t>(static_cast<uint8_t>(bounds.cone_axis_s8[2])) << 16) |
+                (static_cast<uint32_t>(static_cast<uint8_t>(bounds.cone_cutoff_s8)) << 24);
+            build.meshletBounds.push_back(mb);
+
             for (uint32_t t = 0; t < m.triangle_count; ++t) {
                 const uint32_t i0 = rawMeshletTriangles[m.triangle_offset + t * 3 + 0];
                 const uint32_t i1 = rawMeshletTriangles[m.triangle_offset + t * 3 + 1];
@@ -345,6 +365,7 @@ namespace Arcueid::Scene {
         upload(m_meshletVerticesBuffer, build.meshletVertices.data(), build.meshletVertices.size() * sizeof(uint32_t), sizeof(uint32_t));
         upload(m_meshletTrianglesBuffer, build.packedTriangles.data(), build.packedTriangles.size() * sizeof(uint32_t), sizeof(uint32_t));
         upload(m_instanceBuffer, instances.data(), instances.size() * sizeof(InstanceData), sizeof(InstanceData));
+        upload(m_meshletBoundsBuffer, build.meshletBounds.data(), build.meshletBounds.size() * sizeof(MeshletBounds), sizeof(MeshletBounds));
 
 
     }
