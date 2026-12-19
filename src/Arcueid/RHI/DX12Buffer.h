@@ -9,6 +9,7 @@ namespace Arcueid::RHI::DX12 {
 
     using Microsoft::WRL::ComPtr;
 
+    class DX12CommandQueue;
     enum class BufferUsage : uint8_t {
         Default,
         Upload,
@@ -47,6 +48,7 @@ namespace Arcueid::RHI::DX12 {
         [[nodiscard]] uint64_t GetSize() const noexcept { return m_desc.sizeInBytes; }
         [[nodiscard]] uint32_t GetStride() const noexcept { return m_desc.stride; }
         [[nodiscard]] void* GetMappedData() const noexcept { return m_mappedData; }
+        void UploadToGPU(ID3D12Device10* device, DX12CommandQueue* queue, const void* data, size_t sizeInBytes);
 
     private:
         void CreateSRV(ID3D12Device10* device);

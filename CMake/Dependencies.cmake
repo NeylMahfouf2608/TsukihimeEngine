@@ -17,6 +17,15 @@ set(GLFW_BUILD_TESTS    OFF CACHE BOOL "" FORCE)
 set(GLFW_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
 
 FetchContent_Declare(
+    fastgltf
+    GIT_REPOSITORY https://github.com/spnda/fastgltf.git
+    GIT_TAG v0.8.0
+    GIT_SHALLOW TRUE
+)
+FetchContent_MakeAvailable(fastgltf)
+
+
+FetchContent_Declare(
     glfw
     GIT_REPOSITORY https://github.com/glfw/glfw.git
     GIT_TAG        3.4
@@ -24,6 +33,14 @@ FetchContent_Declare(
 )
 FetchContent_MakeAvailable(glfw)
 set(SLANG_VERSION "2026.23.1")
+
+FetchContent_Declare(
+    meshoptimizer
+    GIT_REPOSITORY https://github.com/zeux/meshoptimizer.git
+    GIT_TAG v0.22
+    GIT_SHALLOW TRUE
+)
+FetchContent_MakeAvailable(meshoptimizer)
 
 FetchContent_Declare(
     slang

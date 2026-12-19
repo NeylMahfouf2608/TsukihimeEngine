@@ -49,8 +49,46 @@ namespace Arcueid::Platform {
         }
     }
 
-    void ArcWindow::PollEvents() const noexcept {
+    void ArcWindow::PollEvents() {
         glfwPollEvents();
+
+        double mouseX = 0.0;
+        double mouseY = 0.0;
+        glfwGetCursorPos(m_window, &mouseX, &mouseY);
+
+        if (m_firstMouse) {
+            m_lastMouseX = mouseX;
+            m_lastMouseY = mouseY;
+            m_firstMouse = false;
+        }
+
+        m_mouseDeltaX = static_cast<float>(mouseX - m_lastMouseX);
+        m_mouseDeltaY = static_cast<float>(mouseY - m_lastMouseY);
+        m_lastMouseX = mouseX;
+        m_lastMouseY = mouseY;
+    }
+
+    bool ArcWindow::IsKeyDown(int key) const noexcept {
+        return m_window && glfwGetKey(m_window, key) == GLFW_PRESS;
+    }
+
+    bool ArcWindow::IsMouseButtonDown(int button) const noexcept {
+        return m_window && glfwGetMouseButton(m_window, button) == GLFW_PRESS;
+    }
+
+    void ArcWindow::GetMouseDelta(float& outDeltaX, float& outDeltaY) const noexcept {
+        outDeltaX = m_mouseDeltaX;
+        outDeltaY = m_mouseDeltaY;
+    }
+
+    void ArcWindow::SetCursorLocked(bool locked) noexcept {
+        if (!m_window || m_cursorLocked == locked) {
+            return;
+        }
+
+        m_cursorLocked = locked;
+        glfwSetInputMode(m_window, GLFW_CURSOR, locked ? GLFW_CURSOR_DISABLED : GLFW_CURSOR_NORMAL);
+        m_firstMouse = true;
     }
 
     bool ArcWindow::ShouldClose() const noexcept {

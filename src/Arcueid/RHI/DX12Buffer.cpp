@@ -2,6 +2,7 @@
 #include <cassert>
 #include <cstring>
 #include <stdexcept>
+#include "DX12CommandQueue.h"
 
 namespace Arcueid::RHI::DX12 {
 
@@ -172,6 +173,42 @@ namespace Arcueid::RHI::DX12 {
         }
 
         device->CreateUnorderedAccessView(m_resource.Get(), nullptr, &uavDesc, m_uavHandle.cpuHandle);
+    }
+
+    void DX12Buffer::UploadToGPU(ID3D12Device10* device, DX12CommandQueue* queue, const void* data, size_t sizeInBytes) {
+        assert(device != nullptr && queue != nullptr);
+        assert(m_resource != nullptr && m_desc.usage == BufferUsage::Default);
+        assert(data != nullptr && sizeInBytes > 0 && sizeInBytes <= m_desc.sizeInBytes);
+
+        //Temporary staging buffer in Upload heap
+        DX12Buffer stagingBuffer;
+        stagingBuffer.Initialize(device, nullptr, {
+            .usage = BufferUsage::Upload,
+            .sizeInBytes = sizeInBytes
+            });
+        stagingBuffer.UpdateData(data, sizeInBytes);
+
+         //One-shot command allocator & command list
+        ComPtr<ID3D12CommandAllocator> allocator;
+        if (FAILED(device->CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT, IID_PPV_ARGS(&allocator)))) {
+            throw std::runtime_error("Failed to create staging command allocator.");
+        }
+
+        ComPtr<ID3D12GraphicsCommandList7> cmdList;
+        if (FAILED(device->CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_DIRECT, allocator.Get(), nullptr, IID_PPV_ARGS(&cmdList)))) {
+            throw std::runtime_error("Failed to create staging command list.");
+        }
+
+        cmdList->CopyBufferRegion(m_resource.Get(), 0, stagingBuffer.GetResource(), 0, sizeInBytes);
+
+        if (FAILED(cmdList->Close())) {
+            throw std::runtime_error("Failed to close staging command list.");
+        }
+
+        // 3. Submit and wait until GPU copy completes before destroying stagingBuffer
+        ID3D12CommandList* lists[] = { cmdList.Get() };
+        queue->GetD3D12Queue()->ExecuteCommandLists(1, lists);
+        queue->Flush();
     }
 
 }

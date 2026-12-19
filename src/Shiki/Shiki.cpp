@@ -8,52 +8,142 @@
 #include "Arcueid/RHI/DX12RootSignature.h"
 #include "Arcueid/RHI/DX12Buffer.h"
 #include "Arcueid/RHI/DX12PipelineState.h"
+#include "Arcueid/RHI/DX12Texture.h"
 
+#include "Arcueid/Scene/Camera.h"
+#include "Arcueid/Scene/CameraController.h"
+#include "Arcueid/Scene/Mesh.h"
+#include "Arcueid/Scene/Model.h"
 #include <array>
+#include <chrono>
 #include <iostream>
+#include <vector>
 
+#include <DirectXMath.h>
+#include <GLFW/glfw3.h>
+
+using namespace DirectX;
 using namespace Arcueid::Platform;
 using namespace Arcueid::RHI::DX12;
+using namespace Arcueid::Scene;
 
-struct Vertex {
-    float position[3];
-    float color[3];
+struct DrawConstants {
+    uint32_t vertexBufferIndex;
+    uint32_t meshletBufferIndex;
+    uint32_t meshletVerticesIndex;
+    uint32_t meshletTrianglesIndex;
+    uint32_t instanceBufferIndex;
+    uint32_t meshletOffset;
+    uint32_t instanceIndex;
+    uint32_t debugMeshlets;
 };
 
-constexpr std::string_view kTriangleShader = R"(
+struct alignas(256) FrameConstants {
+    XMFLOAT4X4 viewProj;
+};
+
+constexpr std::string_view kMeshletShader = R"(
     struct Vertex {
         float3 position;
-        float3 color;
+        float3 normal;
+        float2 uv;
+    };
+
+    struct Meshlet {
+        uint vertexOffset;
+        uint triangleOffset;
+        uint vertexCount;
+        uint triangleCount;
+    };
+
+    struct InstanceData {
+        float4x4 world;
     };
 
     struct DrawConstants {
         uint vertexBufferIndex;
+        uint meshletBufferIndex;
+        uint meshletVerticesIndex;
+        uint meshletTrianglesIndex;
+        uint instanceBufferIndex;
+        uint meshletOffset;
+        uint instanceIndex;
+        uint debugMeshlets;
     };
     ConstantBuffer<DrawConstants> gDraw : register(b0);
 
-    struct VSOutput {
+    struct FrameConstants {
+        float4x4 viewProj;
+    };
+    ConstantBuffer<FrameConstants> gFrame : register(b1);
+
+    struct MSOutput {
         float4 position : SV_Position;
-        float3 color : COLOR0;
+        float3 worldNormal : NORMAL0;
+        nointerpolation uint meshletID : COLOR1;
     };
 
-    [shader("vertex")]
-    VSOutput vsMain(uint vertexID : SV_VertexID) {
+    [shader("mesh")]
+    [numthreads(128, 1, 1)]
+    [outputtopology("triangle")]
+    void msMain(
+        uint gtid : SV_GroupThreadID,
+        uint gid : SV_GroupID,
+        out vertices MSOutput verts[64],
+        out indices uint3 tris[124])
+    {
+        StructuredBuffer<Meshlet> meshlets = ResourceDescriptorHeap[gDraw.meshletBufferIndex];
         StructuredBuffer<Vertex> vertices = ResourceDescriptorHeap[gDraw.vertexBufferIndex];
-        Vertex v = vertices[vertexID];
+        StructuredBuffer<uint> meshletVertices = ResourceDescriptorHeap[gDraw.meshletVerticesIndex];
+        StructuredBuffer<uint> meshletTriangles = ResourceDescriptorHeap[gDraw.meshletTrianglesIndex];
+        StructuredBuffer<InstanceData> instances = ResourceDescriptorHeap[gDraw.instanceBufferIndex];
 
-        VSOutput output;
-        output.position = float4(v.position, 1.0);
-        output.color = v.color;
-        return output;
+        uint globalMeshletID = gDraw.meshletOffset + gid;
+        Meshlet m = meshlets[globalMeshletID];
+        InstanceData inst = instances[gDraw.instanceIndex];
+
+        SetMeshOutputCounts(m.vertexCount, m.triangleCount);
+
+        if (gtid < m.vertexCount) {
+            uint vertexIndex = meshletVertices[m.vertexOffset + gtid];
+            Vertex v = vertices[vertexIndex];
+            float4 worldPos = mul(inst.world, float4(v.position, 1.0));
+            verts[gtid].position = mul(gFrame.viewProj, worldPos);
+            verts[gtid].worldNormal = normalize(mul((float3x3)inst.world, v.normal));
+            verts[gtid].meshletID = globalMeshletID;
+        }
+
+        if (gtid < m.triangleCount) {
+            uint packed = meshletTriangles[m.triangleOffset + gtid];
+            tris[gtid] = uint3(packed & 0xFF, (packed >> 8) & 0xFF, (packed >> 16) & 0xFF);
+        }
+    }
+
+    float3 MeshletColor(uint id) {
+        uint hash = id * 747796405u + 2891336453u;
+        hash = ((hash >> ((hash >> 28u) + 4u)) ^ hash) * 277803737u;
+        hash = (hash >> 22u) ^ hash;
+        return float3(
+            float(hash & 0xFFu) / 255.0,
+            float((hash >> 8u) & 0xFFu) / 255.0,
+            float((hash >> 16u) & 0xFFu) / 255.0
+        );
     }
 
     [shader("pixel")]
-    float4 psMain(VSOutput input) : SV_Target {
-        return float4(input.color, 1.0);
+    float4 psMain(MSOutput input) : SV_Target {
+        float3 N = normalize(input.worldNormal);
+        float3 L = normalize(float3(0.5, 0.8, -0.4));
+        float ndotl = saturate(dot(N, L)) * 0.75 + 0.25;
+
+        if (gDraw.debugMeshlets != 0) {
+            return float4(MeshletColor(input.meshletID) * ndotl, 1.0);
+        }
+        return float4(float3(0.85, 0.86, 0.90) * ndotl, 1.0);
     }
 )";
 
-int main() {
+int main(int argc, char** argv) {
     try {
         ArcWindow window;
         window.Initialize({ 1280, 720, "Tsukihime Engine - Shiki" });
@@ -70,48 +160,125 @@ int main() {
         DX12SwapChain swapChain;
         swapChain.Initialize(&device, &directQueue, &descriptorManager, window.GetNativeHandle(), window.GetWidth(), window.GetHeight());
 
+        DX12Texture depthBuffer;
+        auto createDepthBuffer = [&](uint32_t width, uint32_t height) {
+            TextureDesc depthDesc{};
+            depthDesc.width = width;
+            depthDesc.height = height;
+            depthDesc.format = DXGI_FORMAT_D32_FLOAT;
+            depthDesc.flags = D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL;
+            depthDesc.initialLayout = D3D12_BARRIER_LAYOUT_DEPTH_STENCIL_WRITE;
+            depthDesc.createDSV = true;
+            depthDesc.clearDepth = 1.0f;
+            depthBuffer.Initialize(device.GetD3D12Device(), &descriptorManager, depthDesc);
+            };
+        createDepthBuffer(swapChain.GetWidth(), swapChain.GetHeight());
+
         DX12CommandContext commandContext;
         commandContext.Initialize(device.GetD3D12Device(), &directQueue, D3D12_COMMAND_LIST_TYPE_DIRECT);
 
         DX12ShaderCompiler shaderCompiler;
         shaderCompiler.Initialize();
-        ShaderBytecode vsBytecode = shaderCompiler.CompileFromSource("BindlessTriangle", kTriangleShader, "vsMain");
-        ShaderBytecode psBytecode = shaderCompiler.CompileFromSource("BindlessTriangle", kTriangleShader, "psMain");
+        ShaderBytecode msBytecode = shaderCompiler.CompileFromSource("BindlessMeshlet", kMeshletShader, "msMain");
+        ShaderBytecode psBytecode = shaderCompiler.CompileFromSource("BindlessMeshlet", kMeshletShader, "psMain");
 
         DX12RootSignature rootSignature;
         rootSignature.InitializeBindless(device.GetD3D12Device());
 
-        DX12PipelineState trianglePSO;
-        GraphicsPipelineDesc psoDesc{};
+        DX12PipelineState meshPSO;
+        MeshPipelineDesc psoDesc{};
         psoDesc.rootSignature = rootSignature.GetD3D12RootSignature();
-        psoDesc.vertexShader = &vsBytecode;
+        psoDesc.meshShader = &msBytecode;
         psoDesc.pixelShader = &psBytecode;
         psoDesc.rtvFormat = DX12SwapChain::FORMAT;
-        trianglePSO.InitializeGraphics(device.GetD3D12Device(), psoDesc);
+        psoDesc.depthEnable = true;
+        psoDesc.dsvFormat = DXGI_FORMAT_D32_FLOAT;
+        psoDesc.cullMode = D3D12_CULL_MODE_NONE;
+        meshPSO.InitializeMesh(device.GetD3D12Device(), psoDesc);
 
-        const std::array<Vertex, 3> vertices = { {
-            { { 0.0f,  0.5f, 0.0f },{ 1.f, 0.25f, 0.25f } },
-            { { 0.5f, -0.5f, 0.0f },{ 0.25f, 1.f, 0.5f } },
-            { { -0.5f, -0.5f, 0.0f },{ 0.25f, 0.5f, 1.f } }
-        } };
+        std::vector<Vertex> sphereVertices;
+        std::vector<uint32_t> sphereIndices;
+        Mesh::GenerateUVSphere(1.0f, 48, 32, sphereVertices, sphereIndices);
 
-        DX12Buffer vertexBuffer;
-        BufferDesc vbDesc{};
-        vbDesc.usage = BufferUsage::Upload;
-        vbDesc.sizeInBytes = sizeof(vertices);
-        vbDesc.stride = sizeof(Vertex);
-        vbDesc.createSRV = true;
-        vertexBuffer.Initialize(device.GetD3D12Device(), &descriptorManager, vbDesc);
-        vertexBuffer.UpdateData(vertices.data(), sizeof(vertices));
+        Model sceneModel;
+        if (argc > 1 && std::filesystem::exists(argv[1])) {
+            sceneModel.LoadFromGLTF(device.GetD3D12Device(), &directQueue, &descriptorManager, argv[1]);
+            std::cout << "[Shiki] Loaded glTF: " << argv[1]
+                << " (" << sceneModel.GetDrawItems().size() << " submeshes, "
+                << sceneModel.GetTotalMeshletCount() << " meshlets)\n";
+        }
+        else {
+            std::vector<Vertex> sphereVertices;
+            std::vector<uint32_t> sphereIndices;
+            Mesh::GenerateUVSphere(1.0f, 48, 32, sphereVertices, sphereIndices);
+            sceneModel.InitializeFromGeometry(device.GetD3D12Device(), &directQueue, &descriptorManager, sphereVertices, sphereIndices);
+        }
+
+
+        std::array<DX12Buffer, DX12CommandContext::FRAME_BUFFER_COUNT> frameCBVs;
+        for (auto& cbv : frameCBVs) {
+            cbv.Initialize(device.GetD3D12Device(), &descriptorManager, {
+                .usage = BufferUsage::Upload,
+                .sizeInBytes = sizeof(FrameConstants)
+                });
+        }
 
         std::array<uint64_t, DX12CommandContext::FRAME_BUFFER_COUNT> frameFences{};
         uint32_t frameIndex = 0;
 
+        const XMFLOAT3 bMin = sceneModel.GetBoundsMin();
+        const XMFLOAT3 bMax = sceneModel.GetBoundsMax();
+        const XMFLOAT3 center{
+            (bMin.x + bMax.x) * 0.5f,
+            (bMin.y + bMax.y) * 0.5f,
+            (bMin.z + bMax.z) * 0.5f
+        };
+        const float dx = bMax.x - bMin.x;
+        const float dy = bMax.y - bMin.y;
+        const float dz = bMax.z - bMin.z;
+        const float radius = std::max(0.5f, std::sqrt(dx * dx + dy * dy + dz * dz) * 0.5f);
+
+        std::cout << "[Shiki] Bounds radius: " << radius
+            << " | Center: (" << center.x << ", " << center.y << ", " << center.z << ")\n";
+
+        Camera camera;
+        camera.SetPerspective(
+            XMConvertToRadians(60.0f),
+            static_cast<float>(swapChain.GetWidth()) / static_cast<float>(swapChain.GetHeight()),
+            std::max(0.01f, radius * 0.001f),
+            radius * 10.0f
+        );
+        camera.LookAt({ center.x, center.y, center.z - radius * 1.5f }, center);
+
+        CameraController cameraController;
+        cameraController.moveSpeed = radius * 0.5f;
+
+        const auto startTime = std::chrono::steady_clock::now();
+        auto lastFrameTime = startTime;
+
+        bool debugMeshlets = true;
+        bool prevMKeyDown = false;
+
         while (!window.ShouldClose()) {
             window.PollEvents();
+            const auto now = std::chrono::steady_clock::now();
+            const float deltaTime = std::chrono::duration<float>(now - lastFrameTime).count();
+            lastFrameTime = now;
+
+            cameraController.Update(camera, window, deltaTime);
+
+            const bool mKeyDown = window.IsKeyDown(GLFW_KEY_M);
+            if (mKeyDown && !prevMKeyDown) {
+                debugMeshlets = !debugMeshlets;
+            }
+            prevMKeyDown = mKeyDown;
 
             if (window.ConsumeResize()) {
                 swapChain.Resize(window.GetWidth(), window.GetHeight());
+                createDepthBuffer(swapChain.GetWidth(), swapChain.GetHeight());
+                camera.SetAspectRatio(
+                    static_cast<float>(swapChain.GetWidth()) / static_cast<float>(swapChain.GetHeight())
+                );
                 frameFences.fill(0);
             }
 
@@ -148,21 +315,44 @@ int main() {
             cmd->Barrier(1, &barrierGroup);
 
             const float clearColor[4] = { 0.08f, 0.09f, 0.14f, 1.0f };
+            D3D12_CPU_DESCRIPTOR_HANDLE dsv = depthBuffer.GetDSV().cpuHandle;
             cmd->ClearRenderTargetView(rtv, clearColor, 0, nullptr);
-            cmd->OMSetRenderTargets(1, &rtv, FALSE, nullptr);
+            cmd->ClearDepthStencilView(dsv, D3D12_CLEAR_FLAG_DEPTH, 1.0f, 0, 0, nullptr);
+            cmd->OMSetRenderTargets(1, &rtv, FALSE, &dsv);
 
             D3D12_VIEWPORT viewport{ 0.0f, 0.0f, static_cast<float>(swapChain.GetWidth()), static_cast<float>(swapChain.GetHeight()), 0.0f, 1.0f };
             D3D12_RECT scissorRect{ 0, 0, static_cast<LONG>(swapChain.GetWidth()), static_cast<LONG>(swapChain.GetHeight()) };
             cmd->RSSetViewports(1, &viewport);
             cmd->RSSetScissorRects(1, &scissorRect);
 
-            cmd->SetGraphicsRootSignature(rootSignature.GetD3D12RootSignature());
-            cmd->SetPipelineState(trianglePSO.GetD3D12PipelineState());
-            cmd->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+            const float elapsed = std::chrono::duration<float>(now - startTime).count();
+            const XMMATRIX model = XMMatrixRotationY(elapsed) * XMMatrixRotationX(elapsed * 0.6f);
 
-            const uint32_t vbIndex = vertexBuffer.GetSRVIndex();
-            cmd->SetGraphicsRoot32BitConstants(DX12RootSignature::ROOT_CONSTANTS_SLOT, 1, &vbIndex, 0);
-            cmd->DrawInstanced(3, 1, 0, 0);
+            FrameConstants frameData{};
+            XMStoreFloat4x4(&frameData.viewProj, XMMatrixTranspose(camera.GetViewProjectionMatrix()));
+            frameCBVs[slot].UpdateData(&frameData, sizeof(FrameConstants));
+
+            cmd->SetGraphicsRootSignature(rootSignature.GetD3D12RootSignature());
+            cmd->SetPipelineState(meshPSO.GetD3D12PipelineState());
+            cmd->SetGraphicsRootConstantBufferView(DX12RootSignature::FRAME_CBV_SLOT, frameCBVs[slot].GetGPUVirtualAddress());
+
+            for (const DrawItem& item : sceneModel.GetDrawItems()) {
+                const DrawConstants drawConstants{
+                    sceneModel.GetVertexBufferSRV(),
+                    sceneModel.GetMeshletBufferSRV(),
+                    sceneModel.GetMeshletVerticesSRV(),
+                    sceneModel.GetMeshletTrianglesSRV(),
+                    sceneModel.GetInstanceBufferSRV(),
+                    item.meshletOffset,
+                    item.instanceIndex,
+                    debugMeshlets ? 1u : 0u
+                };
+                cmd->SetGraphicsRoot32BitConstants(DX12RootSignature::ROOT_CONSTANTS_SLOT, 8, &drawConstants, 0);
+                cmd->DispatchMesh(item.meshletCount, 1, 1);
+            }
+
+            cmd->SetGraphicsRootSignature(rootSignature.GetD3D12RootSignature());
+            cmd->SetPipelineState(meshPSO.GetD3D12PipelineState());
 
             // Transition RenderTarget -> Present
             D3D12_TEXTURE_BARRIER toPresent{};
