@@ -129,4 +129,8 @@ namespace Arcueid::RHI::DX12 {
         return LinkAndExtractDXIL(session.get(), module, entryPoint);
     }
 
+    void DX12ShaderCompiler::AddSearchPath(const std::filesystem::path& path)
+    {
+        m_searchPaths.push_back(path.string());
+    }
 }

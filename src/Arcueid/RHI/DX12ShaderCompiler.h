@@ -6,6 +6,7 @@
 #include <string>
 #include <string_view>
 #include <vector>
+#include <filesystem>
 
 namespace Arcueid::RHI::DX12 {
 
@@ -40,6 +41,7 @@ namespace Arcueid::RHI::DX12 {
             std::string_view entryPoint,
             std::string_view profile = "sm_6_6"
         ) const;
+        void AddSearchPath(const std::filesystem::path& path);
 
     private:
         [[nodiscard]] Slang::ComPtr<slang::ISession> CreateSession(std::string_view profile) const;
