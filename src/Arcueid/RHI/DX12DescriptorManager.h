@@ -57,6 +57,8 @@ namespace Arcueid::RHI::DX12 {
         [[nodiscard]] uint32_t GetAllocatedCount(D3D12_DESCRIPTOR_HEAP_TYPE type) const noexcept;
         [[nodiscard]] uint32_t GetCapacity(D3D12_DESCRIPTOR_HEAP_TYPE type) const noexcept;
 
+        [[nodiscard]] uint32_t CreateSampler(const D3D12_SAMPLER_DESC& desc);
+
     private:
         struct DeferredRelease {
             uint32_t index;
@@ -96,6 +98,7 @@ namespace Arcueid::RHI::DX12 {
             D3D12_GPU_DESCRIPTOR_HANDLE m_startGpuHandle{ 0 };
         };
 
+        ID3D12Device* m_device{ nullptr };
         std::array<HeapAllocator, D3D12_DESCRIPTOR_HEAP_TYPE_NUM_TYPES> m_heaps;
     };
 

@@ -21,7 +21,7 @@ target_include_directories(Arcueid
     PUBLIC
         ${CMAKE_SOURCE_DIR}/src
 )
-
+target_include_directories(Arcueid PUBLIC ${stb_SOURCE_DIR})
 target_link_libraries(Arcueid
     PUBLIC
         Microsoft::DirectX-Headers
@@ -34,6 +34,7 @@ target_link_libraries(Arcueid
         dxcompiler
         meshoptimizer
         fastgltf::fastgltf
+
     PRIVATE
         tsukihime_compiler_options
 )

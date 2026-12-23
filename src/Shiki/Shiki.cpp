@@ -38,9 +38,11 @@ struct DrawConstants {
 	uint32_t meshletTrianglesIndex;
 	uint32_t meshletBoundsIndex;
 	uint32_t instanceBufferIndex;
+	uint32_t materialBufferIndex;
 	uint32_t meshletOffset;
 	uint32_t meshletCount;
 	uint32_t instanceIndex;
+	uint32_t materialIndex;
 	uint32_t debugMeshlets;
 };
 
@@ -75,6 +77,24 @@ constexpr std::string_view kMeshletShader = R"(
         float4x4 world;
     };
 
+struct MaterialData {
+        float4 baseColorFactor;
+        float metallicFactor;
+        float roughnessFactor;
+        float alphaCutoff;
+        uint flags; // bit 0: doubleSided, bit 1: alphaMask
+
+        uint albedoTexIndex;
+        uint albedoSamplerIndex;
+        uint normalTexIndex;
+        uint normalSamplerIndex;
+
+        uint metallicRoughnessTexIndex;
+        uint metallicRoughnessSamplerIndex;
+        uint pad0;
+        uint pad1;
+    };
+
     struct DrawConstants {
         uint vertexBufferIndex;
         uint meshletBufferIndex;
@@ -82,9 +102,11 @@ constexpr std::string_view kMeshletShader = R"(
         uint meshletTrianglesIndex;
         uint meshletBoundsIndex;
         uint instanceBufferIndex;
+        uint materialBufferIndex;
         uint meshletOffset;
         uint meshletCount;
         uint instanceIndex;
+        uint materialIndex;
         uint debugMeshlets;
     };
     ConstantBuffer<DrawConstants> gDraw : register(b0);
@@ -159,9 +181,11 @@ constexpr std::string_view kMeshletShader = R"(
         DispatchMesh(visibleCount, 1, 1, sPayload);
     }
 
-    struct MSOutput {
+struct MSOutput {
         float4 position : SV_Position;
+        float3 worldPos : POSITION0;
         float3 worldNormal : NORMAL0;
+        float2 uv : TEXCOORD0;
         nointerpolation uint meshletID : COLOR1;
     };
 
@@ -192,7 +216,9 @@ constexpr std::string_view kMeshletShader = R"(
             Vertex v = vertices[vertexIndex];
             float4 worldPos = mul(inst.world, float4(v.position, 1.0));
             verts[gtid].position = mul(gFrame.viewProj, worldPos);
+            verts[gtid].worldPos = worldPos.xyz;
             verts[gtid].worldNormal = normalize(mul((float3x3)inst.world, v.normal));
+            verts[gtid].uv = v.uv;
             verts[gtid].meshletID = globalMeshletID;
         }
 
@@ -213,16 +239,124 @@ constexpr std::string_view kMeshletShader = R"(
         );
     }
 
+    float3 PerturbNormal(float3 N, float3 worldPos, float2 uv, float3 mapNormal) {
+        float3 dp1 = ddx(worldPos);
+        float3 dp2 = ddy(worldPos);
+        float2 duv1 = ddx(uv);
+        float2 duv2 = ddy(uv);
+
+        float3 dp2perp = cross(dp2, N);
+        float3 dp1perp = cross(N, dp1);
+        float3 T = dp2perp * duv1.x + dp1perp * duv2.x;
+        float3 B = dp2perp * duv1.y + dp1perp * duv2.y;
+
+        float invmax = rsqrt(max(dot(T, T), dot(B, B)) + 1e-8);
+        float3x3 TBN = float3x3(T * invmax, B * invmax, N);
+        return normalize(mul(mapNormal, TBN));
+    }
+
+static const float PI = 3.14159265359;
+
+    float DistributionGGX(float NdotH, float roughness) {
+        float a = roughness * roughness;
+        float a2 = a * a;
+        float denom = (NdotH * NdotH) * (a2 - 1.0) + 1.0;
+        return a2 / (PI * denom * denom + 1e-7);
+    }
+
+    float GeometrySchlickGGX(float NdotX, float roughness) {
+        float r = roughness + 1.0;
+        float k = (r * r) / 8.0;
+        return NdotX / (NdotX * (1.0 - k) + k + 1e-7);
+    }
+
+    float GeometrySmith(float NdotV, float NdotL, float roughness) {
+        return GeometrySchlickGGX(NdotV, roughness) * GeometrySchlickGGX(NdotL, roughness);
+    }
+
+    float3 FresnelSchlick(float cosTheta, float3 F0) {
+        return F0 + (1.0 - F0) * pow(saturate(1.0 - cosTheta), 5.0);
+    }
+
+    float3 ACESFilm(float3 x) {
+        float a = 2.51;
+        float b = 0.03;
+        float c = 2.43;
+        float d = 0.59;
+        float e = 0.14;
+        return saturate((x * (a * x + b)) / (x * (c * x + d) + e));
+    }
     [shader("pixel")]
-    float4 psMain(MSOutput input) : SV_Target {
+    float4 psMain(MSOutput input, bool isFrontFace : SV_IsFrontFace) : SV_Target {
+        StructuredBuffer<MaterialData> materials = ResourceDescriptorHeap[gDraw.materialBufferIndex];
+        MaterialData mat = materials[gDraw.materialIndex];
+
+        float4 baseColor = mat.baseColorFactor;
+        if (mat.albedoTexIndex != 0xFFFFFFFFu) {
+            Texture2D albedoTex = ResourceDescriptorHeap[mat.albedoTexIndex];
+            SamplerState samp = SamplerDescriptorHeap[mat.albedoSamplerIndex];
+            baseColor *= albedoTex.Sample(samp, input.uv);
+        }
+
+        if ((mat.flags & 2u) != 0 && baseColor.a < mat.alphaCutoff) {
+            discard;
+        }
+
         float3 N = normalize(input.worldNormal);
-        float3 L = normalize(float3(0.5, 0.8, -0.4));
-        float ndotl = saturate(dot(N, L)) * 0.75 + 0.25;
+        if (!isFrontFace) {
+            N = -N;
+        }
+        if (mat.normalTexIndex != 0xFFFFFFFFu) {
+            Texture2D normalTex = ResourceDescriptorHeap[mat.normalTexIndex];
+            SamplerState samp = SamplerDescriptorHeap[mat.normalSamplerIndex];
+            float3 mapN = normalTex.Sample(samp, input.uv).xyz * 2.0 - 1.0;
+            N = PerturbNormal(N, input.worldPos, input.uv, mapN);
+        }
+
+        float roughness = mat.roughnessFactor;
+        float metallic = mat.metallicFactor;
+        if (mat.metallicRoughnessTexIndex != 0xFFFFFFFFu) {
+            Texture2D mrTex = ResourceDescriptorHeap[mat.metallicRoughnessTexIndex];
+            SamplerState samp = SamplerDescriptorHeap[mat.metallicRoughnessSamplerIndex];
+            float4 mr = mrTex.Sample(samp, input.uv);
+            roughness *= mr.g;
+            metallic *= mr.b;
+        }
+        roughness = clamp(roughness, 0.04, 1.0);
 
         if (gDraw.debugMeshlets != 0) {
+            float3 Ldbg = normalize(float3(0.4, 0.9, -0.3));
+            float ndotl = saturate(dot(N, Ldbg)) * 0.8 + 0.2;
             return float4(MeshletColor(input.meshletID) * ndotl, 1.0);
         }
-        return float4(float3(0.85, 0.86, 0.90) * ndotl, 1.0);
+
+        float3 V = normalize(gFrame.cameraPos.xyz - input.worldPos);
+        float3 L = normalize(float3(0.35, 0.92, -0.2));
+        float3 H = normalize(V + L);
+
+        float NdotV = max(dot(N, V), 1e-4);
+        float NdotL = max(dot(N, L), 0.0);
+        float NdotH = max(dot(N, H), 0.0);
+        float HdotV = max(dot(H, V), 0.0);
+
+        float3 F0 = lerp(float3(0.04, 0.04, 0.04), baseColor.rgb, metallic);
+        float3 F  = FresnelSchlick(HdotV, F0);
+        float  D  = DistributionGGX(NdotH, roughness);
+        float  G  = GeometrySmith(NdotV, NdotL, roughness);
+
+        float3 specular = (D * G * F) / (4.0 * NdotV * NdotL + 1e-4);
+        float3 kD = (1.0 - F) * (1.0 - metallic);
+        float3 diffuse = kD * baseColor.rgb / PI;
+
+        float3 sunRadiance = float3(3.2, 3.0, 2.7);
+        float3 Lo = (diffuse + specular) * sunRadiance * NdotL;
+        float3 skyColor = float3(0.18, 0.22, 0.30);
+        float3 groundColor = float3(0.08, 0.07, 0.06);
+        float3 ambient = lerp(groundColor, skyColor, N.y * 0.5 + 0.5) * baseColor.rgb * (1.0 - metallic * 0.5);
+
+        float3 color = ACESFilm(Lo + ambient);
+        color = pow(color, 1.0 / 2.2);
+        return float4(color, 1.0);
     }
 )";
 
@@ -458,16 +592,17 @@ int main(int argc, char** argv) {
 					sceneModel.GetMeshletTrianglesSRV(),
 					sceneModel.GetMeshletBoundsSRV(),
 					sceneModel.GetInstanceBufferSRV(),
+					sceneModel.GetMaterialBufferSRV(),
 					item.meshletOffset,
 					item.meshletCount,
 					item.instanceIndex,
+					item.materialIndex,
 					debugMeshlets ? 1u : 0u
 				};
-				cmd->SetGraphicsRoot32BitConstants(DX12RootSignature::ROOT_CONSTANTS_SLOT, 10, &drawConstants, 0);
+				cmd->SetGraphicsRoot32BitConstants(DX12RootSignature::ROOT_CONSTANTS_SLOT, 12, &drawConstants, 0);
 				const uint32_t asGroupCount = (item.meshletCount + 31) / 32;
 				cmd->DispatchMesh(asGroupCount, 1, 1);
 			}
-
 			// Transition RenderTarget -> Present
 			D3D12_TEXTURE_BARRIER toPresent{};
 			toPresent.SyncBefore = D3D12_BARRIER_SYNC_RENDER_TARGET;

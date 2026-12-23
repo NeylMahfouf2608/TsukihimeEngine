@@ -13,6 +13,24 @@ namespace Arcueid::Scene {
         float uv[2];
     };
 
+    struct MaterialData {
+        float baseColorFactor[4]{ 1.0f, 1.0f, 1.0f, 1.0f };
+        float metallicFactor{ 1.0f };
+        float roughnessFactor{ 1.0f };
+        float alphaCutoff{ 0.5f };
+        uint32_t flags{ 0 }; // bit 0: doubleSided, bit 1: alphaMask
+
+        uint32_t albedoTexIndex{ ~0u };
+        uint32_t albedoSamplerIndex{ 0 };
+        uint32_t normalTexIndex{ ~0u };
+        uint32_t normalSamplerIndex{ 0 };
+
+        uint32_t metallicRoughnessTexIndex{ ~0u };
+        uint32_t metallicRoughnessSamplerIndex{ 0 };
+        uint32_t pad0{ 0 };
+        uint32_t pad1{ 0 };
+    };
+        
     struct Meshlet {
         uint32_t vertexOffset;
         uint32_t triangleOffset;
@@ -46,6 +64,7 @@ namespace Arcueid::Scene {
         [[nodiscard]] uint32_t GetMeshletBufferSRV() const noexcept { return m_meshletBuffer.GetSRVIndex(); }
         [[nodiscard]] uint32_t GetMeshletVerticesSRV() const noexcept { return m_meshletVerticesBuffer.GetSRVIndex(); }
         [[nodiscard]] uint32_t GetMeshletTrianglesSRV() const noexcept { return m_meshletTrianglesBuffer.GetSRVIndex(); }
+        [[nodiscard]] uint32_t GetMaterialBufferSRV() const noexcept { return m_materialBuffer.GetSRVIndex(); }
 
         static void GenerateUVSphere( float radius,uint32_t slices, uint32_t stacks, std::vector<Vertex>& outVertices, std::vector<uint32_t>& outIndices
         );
@@ -55,6 +74,7 @@ namespace Arcueid::Scene {
         RHI::DX12::DX12Buffer m_meshletBuffer;
         RHI::DX12::DX12Buffer m_meshletVerticesBuffer;
         RHI::DX12::DX12Buffer m_meshletTrianglesBuffer;
+        RHI::DX12::DX12Buffer m_materialBuffer;
         uint32_t m_meshletCount{ 0 };
     };
 

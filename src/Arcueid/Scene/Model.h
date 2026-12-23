@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Mesh.h"
+#include "Arcueid/RHI/DX12Texture.h"
 #include <DirectXMath.h>
 #include <cstdint>
 #include <filesystem>
@@ -49,23 +50,21 @@ namespace Arcueid::Scene {
         [[nodiscard]] uint32_t GetMeshletBufferSRV() const noexcept { return m_meshletBuffer.GetSRVIndex(); }
         [[nodiscard]] uint32_t GetMeshletVerticesSRV() const noexcept { return m_meshletVerticesBuffer.GetSRVIndex(); }
         [[nodiscard]] uint32_t GetMeshletTrianglesSRV() const noexcept { return m_meshletTrianglesBuffer.GetSRVIndex(); }
+        [[nodiscard]] uint32_t GetMeshletBoundsSRV() const noexcept { return m_meshletBoundsBuffer.GetSRVIndex(); }
         [[nodiscard]] uint32_t GetInstanceBufferSRV() const noexcept { return m_instanceBuffer.GetSRVIndex(); }
+        [[nodiscard]] uint32_t GetMaterialBufferSRV() const noexcept { return m_materialBuffer.GetSRVIndex(); }
 
         [[nodiscard]] DirectX::XMFLOAT3 GetBoundsMin() const noexcept { return m_boundsMin; }
         [[nodiscard]] DirectX::XMFLOAT3 GetBoundsMax() const noexcept { return m_boundsMax; }
-        [[nodiscard]] uint32_t GetMeshletBoundsSRV() const noexcept { return m_meshletBoundsBuffer.GetSRVIndex(); }
 
     private:
-
-        RHI::DX12::DX12Buffer m_meshletBoundsBuffer;
-        DirectX::XMFLOAT3 m_boundsMin{ 0.0f, 0.0f, 0.0f };
-        DirectX::XMFLOAT3 m_boundsMax{ 0.0f, 0.0f, 0.0f };
         struct BuildData {
             std::vector<Vertex> vertices;
             std::vector<Meshlet> meshlets;
             std::vector<uint32_t> meshletVertices;
             std::vector<uint32_t> packedTriangles;
             std::vector<MeshletBounds> meshletBounds;
+            std::vector<MaterialData> materials;
         };
 
         static SubMesh AppendPrimitiveMeshlets(
@@ -87,10 +86,18 @@ namespace Arcueid::Scene {
         RHI::DX12::DX12Buffer m_meshletBuffer;
         RHI::DX12::DX12Buffer m_meshletVerticesBuffer;
         RHI::DX12::DX12Buffer m_meshletTrianglesBuffer;
+        RHI::DX12::DX12Buffer m_meshletBoundsBuffer;
         RHI::DX12::DX12Buffer m_instanceBuffer;
+        RHI::DX12::DX12Buffer m_materialBuffer;
+
+        std::vector<RHI::DX12::DX12Texture> m_textures;
+        std::vector<uint32_t> m_samplerIndices;
 
         std::vector<DrawItem> m_drawItems;
         uint32_t m_totalMeshletCount{ 0 };
+
+        DirectX::XMFLOAT3 m_boundsMin{ 0.0f, 0.0f, 0.0f };
+        DirectX::XMFLOAT3 m_boundsMax{ 0.0f, 0.0f, 0.0f };
     };
 
 }

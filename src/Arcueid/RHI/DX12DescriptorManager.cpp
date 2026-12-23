@@ -11,7 +11,6 @@ namespace Arcueid::RHI::DX12 {
         uint32_t capacity,
         bool shaderVisible) {
         assert(device != nullptr && capacity > 0);
-
         m_capacity = capacity;
         m_shaderVisible = shaderVisible;
         m_descriptorSize = device->GetDescriptorHandleIncrementSize(type);
@@ -149,6 +148,7 @@ namespace Arcueid::RHI::DX12 {
     void DX12DescriptorManager::Initialize(ID3D12Device* device, const DescriptorHeapConfig& config) {
         assert(device != nullptr);
 
+        m_device = device;
         m_heaps[D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV].Initialize(
             device, D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV, config.maxResources, true);
         m_heaps[D3D12_DESCRIPTOR_HEAP_TYPE_SAMPLER].Initialize(
@@ -163,6 +163,7 @@ namespace Arcueid::RHI::DX12 {
         for (auto& heap : m_heaps) {
             heap.Shutdown();
         }
+        m_device = nullptr;
     }
 
     DescriptorHandle DX12DescriptorManager::Allocate(D3D12_DESCRIPTOR_HEAP_TYPE type) {
@@ -206,6 +207,18 @@ namespace Arcueid::RHI::DX12 {
 
     uint32_t DX12DescriptorManager::GetCapacity(D3D12_DESCRIPTOR_HEAP_TYPE type) const noexcept {
         return m_heaps[type].GetCapacity();
+    }
+
+    uint32_t DX12DescriptorManager::CreateSampler(const D3D12_SAMPLER_DESC& desc)
+    {
+        assert(m_device != nullptr);
+        const DescriptorHandle handle = Allocate(D3D12_DESCRIPTOR_HEAP_TYPE_SAMPLER);
+        if (!handle.IsValid())
+        {
+            throw std::runtime_error("Sampler Descriptor Heap probably exhausted");
+        }
+        m_device->CreateSampler(&desc, handle.cpuHandle);
+        return handle.index;
     }
 
 }

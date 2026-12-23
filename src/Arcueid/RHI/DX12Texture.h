@@ -6,6 +6,7 @@
 #include <cstdint>
 
 namespace Arcueid::RHI::DX12 {
+    class DX12CommandQueue;
 
     using Microsoft::WRL::ComPtr;
 
@@ -28,11 +29,20 @@ namespace Arcueid::RHI::DX12 {
         DX12Texture(const DX12Texture&) = delete;
         DX12Texture& operator=(const DX12Texture&) = delete;
 
+        DX12Texture(DX12Texture&& other) noexcept;
+        DX12Texture& operator=(DX12Texture&& other) noexcept;
+
         void Initialize(
             ID3D12Device10* device,
             DX12DescriptorManager* descriptorManager,
             const TextureDesc& desc
         );
+
+        void UploadToGPU(
+            ID3D12Device10* device,
+            DX12CommandQueue* queue,
+            const void* pixels,
+            uint32_t bytesPerPixel = 4);
         void Shutdown() noexcept;
 
         [[nodiscard]] ID3D12Resource* GetResource() const noexcept { return m_resource.Get(); }
