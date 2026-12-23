@@ -8,6 +8,8 @@
 #include <stdexcept>
 #include <iostream>
 #include <stb_image.h>
+#include <thread>
+#include <atomic>
 
 namespace Arcueid::Scene {
 
@@ -15,6 +17,19 @@ namespace Arcueid::Scene {
     using namespace RHI::DX12;
 
     namespace {
+
+        struct DecodedImage {
+            stbi_uc* pixels{ nullptr };
+            int width{ 0 };
+            int height{ 0 };
+        };
+
+        struct MeshBoundsTable {
+            std::vector<std::vector<SubMesh>> subMeshes;
+            std::vector<XMFLOAT3> minBounds;
+            std::vector<XMFLOAT3> maxBounds;
+        };
+
         D3D12_TEXTURE_ADDRESS_MODE ToDX12Wrap(fastgltf::Wrap wrap) noexcept {
             switch (wrap) {
             case fastgltf::Wrap::ClampToEdge:    return D3D12_TEXTURE_ADDRESS_MODE_CLAMP;
@@ -59,7 +74,363 @@ namespace Arcueid::Scene {
                 &width, &height, &channels, STBI_rgb_alpha
             );
         }
-    }
+
+        fastgltf::Asset ParseGLTFAsset(const std::filesystem::path& filepath) {
+            auto data = fastgltf::GltfDataBuffer::FromPath(filepath);
+            if (data.error() != fastgltf::Error::None) {
+                throw std::runtime_error("Failed to read glTF file: " + filepath.string());
+            }
+
+            fastgltf::Parser parser;
+            constexpr auto options =
+                fastgltf::Options::LoadExternalBuffers |
+                fastgltf::Options::DecomposeNodeMatrices |
+                fastgltf::Options::LoadExternalImages;
+
+            auto assetExpected = parser.loadGltf(data.get(), filepath.parent_path(), options);
+            if (assetExpected.error() != fastgltf::Error::None) {
+                throw std::runtime_error(
+                    "Failed to parse glTF asset (" +
+                    std::string(fastgltf::getErrorMessage(assetExpected.error())) +
+                    "): " + filepath.string()
+                );
+            }
+            return std::move(assetExpected.get());
+        }
+
+        uint32_t LoadSamplers(
+            const fastgltf::Asset& asset,
+            DX12DescriptorManager* descriptorManager,
+            std::vector<uint32_t>& outSamplers) {
+
+            const uint32_t defaultSampler = descriptorManager->CreateSampler(MakeDefaultSamplerDesc());
+            outSamplers.clear();
+            outSamplers.reserve(asset.samplers.size());
+
+            for (const auto& gltfSampler : asset.samplers) {
+                D3D12_SAMPLER_DESC desc = MakeDefaultSamplerDesc();
+                desc.AddressU = ToDX12Wrap(gltfSampler.wrapS);
+                desc.AddressV = ToDX12Wrap(gltfSampler.wrapT);
+                if (gltfSampler.magFilter == fastgltf::Filter::Nearest &&
+                    gltfSampler.minFilter == fastgltf::Filter::Nearest) {
+                    desc.Filter = D3D12_FILTER_MIN_MAG_MIP_POINT;
+                }
+                outSamplers.push_back(descriptorManager->CreateSampler(desc));
+            }
+            return defaultSampler;
+        }
+
+        DecodedImage DecodeImageData(
+            const fastgltf::Asset& asset,
+            const fastgltf::DataSource& source,
+            const std::filesystem::path& baseDir) {
+
+            int width = 0, height = 0, channels = 0;
+            stbi_uc* pixels = nullptr;
+
+            std::visit(fastgltf::visitor{
+                [](const auto&) {},
+                [&](const fastgltf::sources::URI& uri) {
+                    const std::filesystem::path imgPath = baseDir / uri.uri.fspath();
+                    pixels = stbi_load(imgPath.string().c_str(), &width, &height, &channels, STBI_rgb_alpha);
+                },
+                [&](const fastgltf::sources::Array& arr) {
+                    pixels = DecodeImageFromMemory(arr.bytes.data(), arr.bytes.size(), width, height, channels);
+                },
+                [&](const fastgltf::sources::Vector& vec) {
+                    pixels = DecodeImageFromMemory(vec.bytes.data(), vec.bytes.size(), width, height, channels);
+                },
+                [&](const fastgltf::sources::ByteView& view) {
+                    pixels = DecodeImageFromMemory(view.bytes.data(), view.bytes.size(), width, height, channels);
+                },
+                [&](const fastgltf::sources::BufferView& view) {
+                    const auto& bv = asset.bufferViews[view.bufferViewIndex];
+                    const auto& buf = asset.buffers[bv.bufferIndex];
+                    std::visit(fastgltf::visitor{
+                        [](const auto&) {},
+                        [&](const fastgltf::sources::Array& arr) {
+                            pixels = DecodeImageFromMemory(arr.bytes.data() + bv.byteOffset, bv.byteLength, width, height, channels);
+                        },
+                        [&](const fastgltf::sources::Vector& vec) {
+                            pixels = DecodeImageFromMemory(vec.bytes.data() + bv.byteOffset, bv.byteLength, width, height, channels);
+                        },
+                        [&](const fastgltf::sources::ByteView& byteView) {
+                            pixels = DecodeImageFromMemory(byteView.bytes.data() + bv.byteOffset, bv.byteLength, width, height, channels);
+                        }
+                    }, buf.data);
+                }
+                }, source);
+
+            return { pixels, width, height };
+        }
+
+        void LoadTextures(
+            const fastgltf::Asset& asset,
+            const std::filesystem::path& baseDir,
+            ID3D12Device10* device,
+            DX12CommandQueue* queue,
+            DX12DescriptorManager* descriptorManager,
+            std::vector<DX12Texture>& outTextures) {
+
+            const size_t imageCount = asset.images.size();
+            std::vector<bool> imageIsSRGB(imageCount, false);
+            for (const auto& mat : asset.materials) {
+                if (mat.pbrData.baseColorTexture.has_value()) {
+                    const size_t texIdx = mat.pbrData.baseColorTexture->textureIndex;
+                    if (texIdx < asset.textures.size() && asset.textures[texIdx].imageIndex.has_value()) {
+                        imageIsSRGB[*asset.textures[texIdx].imageIndex] = true;
+                    }
+                }
+            }
+
+            std::vector<DecodedImage> decodedImages(imageCount);
+            if (imageCount > 0) {
+                std::atomic<size_t> nextIndex{ 0 };
+                const size_t threadCount = std::min<size_t>(
+                    imageCount,
+                    std::max(1u, std::thread::hardware_concurrency())
+                );
+
+                auto worker = [&]() {
+                    while (true) {
+                        const size_t i = nextIndex.fetch_add(1, std::memory_order_relaxed);
+                        if (i >= imageCount) {
+                            break;
+                        }
+                        decodedImages[i] = DecodeImageData(asset, asset.images[i].data, baseDir);
+                    }
+                    };
+
+                std::vector<std::jthread> workers;
+                workers.reserve(threadCount);
+                for (size_t t = 0; t < threadCount; ++t) {
+                    workers.emplace_back(worker);
+                }
+            }
+
+            outTextures.clear();
+            outTextures.reserve(imageCount);
+            for (size_t i = 0; i < imageCount; ++i) {
+                DX12Texture tex;
+                const auto& img = decodedImages[i];
+                if (img.pixels && img.width > 0 && img.height > 0) {
+                    TextureDesc texDesc{};
+                    texDesc.width = static_cast<uint32_t>(img.width);
+                    texDesc.height = static_cast<uint32_t>(img.height);
+                    texDesc.format = imageIsSRGB[i] ? DXGI_FORMAT_R8G8B8A8_UNORM_SRGB : DXGI_FORMAT_R8G8B8A8_UNORM;
+                    texDesc.createSRV = true;
+                    tex.Initialize(device, descriptorManager, texDesc);
+                    tex.UploadToGPU(device, queue, img.pixels, 4);
+                    stbi_image_free(img.pixels);
+                }
+                outTextures.push_back(std::move(tex));
+            }
+        }
+
+        void BuildMaterials(
+            const fastgltf::Asset& asset,
+            const std::vector<DX12Texture>& textures,
+            const std::vector<uint32_t>& samplerIndices,
+            uint32_t defaultSampler,
+            std::vector<MaterialData>& outMaterials) {
+
+            auto resolveTex = [&](size_t gltfTexIdx, uint32_t& outTexSRV, uint32_t& outSamplerIdx) {
+                if (gltfTexIdx >= asset.textures.size()) {
+                    return;
+                }
+                const auto& gltfTex = asset.textures[gltfTexIdx];
+                if (gltfTex.imageIndex.has_value() && *gltfTex.imageIndex < textures.size()) {
+                    outTexSRV = textures[*gltfTex.imageIndex].GetSRVIndex();
+                }
+                if (gltfTex.samplerIndex.has_value() && *gltfTex.samplerIndex < samplerIndices.size()) {
+                    outSamplerIdx = samplerIndices[*gltfTex.samplerIndex];
+                }
+                else {
+                    outSamplerIdx = defaultSampler;
+                }
+                };
+
+            outMaterials.clear();
+            outMaterials.reserve(asset.materials.size() + 1);
+
+            MaterialData defaultMat{};
+            defaultMat.albedoSamplerIndex = defaultSampler;
+            defaultMat.normalSamplerIndex = defaultSampler;
+            defaultMat.metallicRoughnessSamplerIndex = defaultSampler;
+            outMaterials.push_back(defaultMat);
+
+            for (const auto& mat : asset.materials) {
+                MaterialData md{};
+                std::memcpy(md.baseColorFactor, mat.pbrData.baseColorFactor.data(), sizeof(float) * 4);
+                md.metallicFactor = mat.pbrData.metallicFactor;
+                md.roughnessFactor = mat.pbrData.roughnessFactor;
+                md.alphaCutoff = mat.alphaCutoff;
+                if (mat.doubleSided) md.flags |= 1u;
+                if (mat.alphaMode == fastgltf::AlphaMode::Mask) md.flags |= 2u;
+
+                md.albedoSamplerIndex = defaultSampler;
+                md.normalSamplerIndex = defaultSampler;
+                md.metallicRoughnessSamplerIndex = defaultSampler;
+
+                if (mat.pbrData.baseColorTexture.has_value()) {
+                    resolveTex(mat.pbrData.baseColorTexture->textureIndex, md.albedoTexIndex, md.albedoSamplerIndex);
+                }
+                if (mat.normalTexture.has_value()) {
+                    resolveTex(mat.normalTexture->textureIndex, md.normalTexIndex, md.normalSamplerIndex);
+                }
+                if (mat.pbrData.metallicRoughnessTexture.has_value()) {
+                    resolveTex(mat.pbrData.metallicRoughnessTexture->textureIndex, md.metallicRoughnessTexIndex, md.metallicRoughnessSamplerIndex);
+                }
+
+                outMaterials.push_back(md);
+            }
+        }
+
+        bool ExtractPrimitiveGeometry(
+            const fastgltf::Asset& asset,
+            const fastgltf::Primitive& primitive,
+            std::vector<Vertex>& outVertices,
+            std::vector<uint32_t>& outIndices,
+            XMFLOAT3& inOutMin,
+            XMFLOAT3& inOutMax) {
+
+            if (primitive.type != fastgltf::PrimitiveType::Triangles) {
+                return false;
+            }
+            const auto posIt = primitive.findAttribute("POSITION");
+            if (posIt == primitive.attributes.end()) {
+                return false;
+            }
+
+            const auto& posAccessor = asset.accessors[posIt->accessorIndex];
+            outVertices.resize(posAccessor.count);
+
+            fastgltf::iterateAccessorWithIndex<fastgltf::math::fvec3>(
+                asset, posAccessor, [&](fastgltf::math::fvec3 p, size_t idx) {
+                    const float x = p.x();
+                    const float y = p.y();
+                    const float z = -p.z();
+                    outVertices[idx] = { { x, y, z }, { 0.0f, 1.0f, 0.0f }, { 0.0f, 0.0f } };
+                    inOutMin.x = std::min(inOutMin.x, x);
+                    inOutMin.y = std::min(inOutMin.y, y);
+                    inOutMin.z = std::min(inOutMin.z, z);
+                    inOutMax.x = std::max(inOutMax.x, x);
+                    inOutMax.y = std::max(inOutMax.y, y);
+                    inOutMax.z = std::max(inOutMax.z, z);
+                }
+            );
+
+            if (const auto normIt = primitive.findAttribute("NORMAL"); normIt != primitive.attributes.end()) {
+                const auto& normAccessor = asset.accessors[normIt->accessorIndex];
+                fastgltf::iterateAccessorWithIndex<fastgltf::math::fvec3>(
+                    asset, normAccessor, [&](fastgltf::math::fvec3 n, size_t idx) {
+                        outVertices[idx].normal[0] = n.x();
+                        outVertices[idx].normal[1] = n.y();
+                        outVertices[idx].normal[2] = -n.z();
+                    }
+                );
+            }
+
+            if (const auto uvIt = primitive.findAttribute("TEXCOORD_0"); uvIt != primitive.attributes.end()) {
+                const auto& uvAccessor = asset.accessors[uvIt->accessorIndex];
+                fastgltf::iterateAccessorWithIndex<fastgltf::math::fvec2>(
+                    asset, uvAccessor, [&](fastgltf::math::fvec2 uv, size_t idx) {
+                        outVertices[idx].uv[0] = uv.x();
+                        outVertices[idx].uv[1] = uv.y();
+                    }
+                );
+            }
+
+            if (primitive.indicesAccessor.has_value()) {
+                const auto& idxAccessor = asset.accessors[*primitive.indicesAccessor];
+                outIndices.resize(idxAccessor.count);
+                fastgltf::iterateAccessorWithIndex<uint32_t>(
+                    asset, idxAccessor, [&](uint32_t index, size_t idx) {
+                        outIndices[idx] = index;
+                    }
+                );
+            }
+            else {
+                outIndices.resize(outVertices.size());
+                for (uint32_t i = 0; i < static_cast<uint32_t>(outIndices.size()); ++i) {
+                    outIndices[i] = i;
+                }
+            }
+
+            // Flip triangle winding (CCW -> CW for Left-Handed)
+            for (size_t i = 0; i + 2 < outIndices.size(); i += 3) {
+                std::swap(outIndices[i + 1], outIndices[i + 2]);
+            }
+
+            return true;
+        }
+
+        void CollectSceneInstances(
+            fastgltf::Asset& asset,
+            const MeshBoundsTable& meshes,
+            std::vector<InstanceData>& outInstances,
+            std::vector<DrawItem>& outDrawItems,
+            XMFLOAT3& outBoundsMin,
+            XMFLOAT3& outBoundsMax) {
+
+            constexpr float kMaxF = std::numeric_limits<float>::max();
+            outDrawItems.clear();
+            outInstances.clear();
+            outBoundsMin = { kMaxF,  kMaxF,  kMaxF };
+            outBoundsMax = { -kMaxF, -kMaxF, -kMaxF };
+
+            const size_t sceneIndex = asset.defaultScene.value_or(0);
+            if (sceneIndex >= asset.scenes.size()) {
+                return;
+            }
+
+            fastgltf::iterateSceneNodes(
+                asset,
+                sceneIndex,
+                fastgltf::math::fmat4x4(),
+                [&](const fastgltf::Node& node, fastgltf::math::fmat4x4 worldMat) {
+                    if (!node.meshIndex.has_value()) {
+                        return;
+                    }
+                    const size_t meshIdx = *node.meshIndex;
+                    if (meshes.subMeshes[meshIdx].empty()) {
+                        return;
+                    }
+
+                    const uint32_t instanceIndex = static_cast<uint32_t>(outInstances.size());
+                    const XMMATRIX worldLH = ConvertGLTFMatrixToLH(worldMat);
+
+                    const XMFLOAT3& lMin = meshes.minBounds[meshIdx];
+                    const XMFLOAT3& lMax = meshes.maxBounds[meshIdx];
+                    for (int i = 0; i < 8; ++i) {
+                        const XMVECTOR corner = XMVectorSet(
+                            (i & 1) ? lMax.x : lMin.x,
+                            (i & 2) ? lMax.y : lMin.y,
+                            (i & 4) ? lMax.z : lMin.z,
+                            1.0f
+                        );
+                        XMFLOAT3 w{};
+                        XMStoreFloat3(&w, XMVector3TransformCoord(corner, worldLH));
+                        outBoundsMin.x = std::min(outBoundsMin.x, w.x);
+                        outBoundsMin.y = std::min(outBoundsMin.y, w.y);
+                        outBoundsMin.z = std::min(outBoundsMin.z, w.z);
+                        outBoundsMax.x = std::max(outBoundsMax.x, w.x);
+                        outBoundsMax.y = std::max(outBoundsMax.y, w.y);
+                        outBoundsMax.z = std::max(outBoundsMax.z, w.z);
+                    }
+
+                    InstanceData inst{};
+                    XMStoreFloat4x4(&inst.world, XMMatrixTranspose(worldLH));
+                    outInstances.push_back(inst);
+
+                    for (const SubMesh& sub : meshes.subMeshes[meshIdx]) {
+                        outDrawItems.push_back({ sub.meshletOffset, sub.meshletCount, instanceIndex, sub.materialIndex });
+                    }
+                }
+            );
+        }
+
+    } // namespace
 
     SubMesh Model::AppendPrimitiveMeshlets(
         BuildData& build,
@@ -155,325 +526,39 @@ namespace Arcueid::Scene {
         DX12DescriptorManager* descriptorManager,
         const std::filesystem::path& filepath) {
 
-        auto data = fastgltf::GltfDataBuffer::FromPath(filepath);
-        if (data.error() != fastgltf::Error::None) {
-            throw std::runtime_error("Failed to read glTF file: " + filepath.string());
-        }
-
-        fastgltf::Parser parser;
-        constexpr auto options =
-            fastgltf::Options::LoadExternalBuffers |
-            fastgltf::Options::DecomposeNodeMatrices |
-            fastgltf::Options::LoadExternalImages;
-
-        auto assetExpected = parser.loadGltf(data.get(), filepath.parent_path(), options);
-        if (assetExpected.error() != fastgltf::Error::None) {
-            throw std::runtime_error(
-                "Failed to parse glTF asset (" +
-                std::string(fastgltf::getErrorMessage(assetExpected.error())) +
-                "): " + filepath.string()
-            );
-        }
-
-        fastgltf::Asset& asset = assetExpected.get();
+        fastgltf::Asset asset = ParseGLTFAsset(filepath);
         BuildData build;
 
-        const uint32_t defaultSampler = descriptorManager->CreateSampler(MakeDefaultSamplerDesc());
-        m_samplerIndices.clear();
-        m_samplerIndices.reserve(asset.samplers.size());
-        for (const auto& gltfSampler : asset.samplers) {
-            D3D12_SAMPLER_DESC desc = MakeDefaultSamplerDesc();
-            desc.AddressU = ToDX12Wrap(gltfSampler.wrapS);
-            desc.AddressV = ToDX12Wrap(gltfSampler.wrapT);
-            if (gltfSampler.magFilter == fastgltf::Filter::Nearest &&
-                gltfSampler.minFilter == fastgltf::Filter::Nearest) {
-                desc.Filter = D3D12_FILTER_MIN_MAG_MIP_POINT;
-            }
-            m_samplerIndices.push_back(descriptorManager->CreateSampler(desc));
-        }
-
-        std::vector<bool> imageIsSRGB(asset.images.size(), false);
-        for (const auto& mat : asset.materials) {
-            if (mat.pbrData.baseColorTexture.has_value()) {
-                const size_t texIdx = mat.pbrData.baseColorTexture->textureIndex;
-                if (texIdx < asset.textures.size() && asset.textures[texIdx].imageIndex.has_value()) {
-                    imageIsSRGB[*asset.textures[texIdx].imageIndex] = true;
-                }
-            }
-        }
-
-        const std::filesystem::path baseDir = filepath.parent_path();
-        m_textures.clear();
-        m_textures.reserve(asset.images.size());
-
-        for (size_t i = 0; i < asset.images.size(); ++i) {
-            int width = 0, height = 0, channels = 0;
-            stbi_uc* pixels = nullptr;
-            std::filesystem::path debugPath;
-
-            std::visit(fastgltf::visitor{
-                [](const auto&) {},
-                [&](const fastgltf::sources::URI& uri) {
-                    debugPath = baseDir / uri.uri.fspath();
-                    pixels = stbi_load(debugPath.string().c_str(), &width, &height, &channels, STBI_rgb_alpha);
-                },
-                [&](const fastgltf::sources::Array& arr) {
-                    pixels = DecodeImageFromMemory(arr.bytes.data(), arr.bytes.size(), width, height, channels);
-                },
-                [&](const fastgltf::sources::Vector& vec) {
-                    pixels = DecodeImageFromMemory(vec.bytes.data(), vec.bytes.size(), width, height, channels);
-                },
-                [&](const fastgltf::sources::ByteView& view) {
-                    pixels = DecodeImageFromMemory(view.bytes.data(), view.bytes.size(), width, height, channels);
-                },
-                [&](const fastgltf::sources::BufferView& view) {
-                    const auto& bv = asset.bufferViews[view.bufferViewIndex];
-                    const auto& buf = asset.buffers[bv.bufferIndex];
-                    std::visit(fastgltf::visitor{
-                        [](const auto&) {},
-                        [&](const fastgltf::sources::Array& arr) {
-                            pixels = DecodeImageFromMemory(arr.bytes.data() + bv.byteOffset, bv.byteLength, width, height, channels);
-                        },
-                        [&](const fastgltf::sources::Vector& vec) {
-                            pixels = DecodeImageFromMemory(vec.bytes.data() + bv.byteOffset, bv.byteLength, width, height, channels);
-                        },
-                        [&](const fastgltf::sources::ByteView& byteView) {
-                            pixels = DecodeImageFromMemory(byteView.bytes.data() + bv.byteOffset, bv.byteLength, width, height, channels);
-                        }
-                    }, buf.data);
-                }
-                }, asset.images[i].data);
-
-            DX12Texture tex;
-            if (pixels && width > 0 && height > 0) {
-                TextureDesc texDesc{};
-                texDesc.width = static_cast<uint32_t>(width);
-                texDesc.height = static_cast<uint32_t>(height);
-                texDesc.format = imageIsSRGB[i] ? DXGI_FORMAT_R8G8B8A8_UNORM_SRGB : DXGI_FORMAT_R8G8B8A8_UNORM;
-                texDesc.createSRV = true;
-                tex.Initialize(device, descriptorManager, texDesc);
-                tex.UploadToGPU(device, queue, pixels, 4);
-                stbi_image_free(pixels);
-            }
-            else if (i < 3) {
-                std::cerr << "[Model] Image " << i << " failed | path: " << debugPath
-                    << " | exists: " << std::filesystem::exists(debugPath)
-                    << " | reason: " << (stbi_failure_reason() ? stbi_failure_reason() : "no visitor match")
-                    << " | variant_idx: " << asset.images[i].data.index() 
-                    << "\n";
-            }
-            m_textures.push_back(std::move(tex));
-        }
-        auto resolveTex = [&](size_t gltfTexIdx, uint32_t& outTexSRV, uint32_t& outSamplerIdx) {
-            if (gltfTexIdx >= asset.textures.size()) {
-                return;
-            }
-            const auto& gltfTex = asset.textures[gltfTexIdx];
-            if (gltfTex.imageIndex.has_value() && *gltfTex.imageIndex < m_textures.size()) {
-                outTexSRV = m_textures[*gltfTex.imageIndex].GetSRVIndex();
-            }
-            if (gltfTex.samplerIndex.has_value() && *gltfTex.samplerIndex < m_samplerIndices.size()) {
-                outSamplerIdx = m_samplerIndices[*gltfTex.samplerIndex];
-            }
-            else {
-                outSamplerIdx = defaultSampler;
-            }
-            };
-
-        MaterialData defaultMat{};
-        defaultMat.albedoSamplerIndex = defaultSampler;
-        defaultMat.normalSamplerIndex = defaultSampler;
-        defaultMat.metallicRoughnessSamplerIndex = defaultSampler;
-        build.materials.push_back(defaultMat);
-
-        build.materials.reserve(asset.materials.size() + 1);
-        for (const auto& mat : asset.materials) {
-            MaterialData md{};
-            std::memcpy(md.baseColorFactor, mat.pbrData.baseColorFactor.data(), sizeof(float) * 4);
-            md.metallicFactor = mat.pbrData.metallicFactor;
-            md.roughnessFactor = mat.pbrData.roughnessFactor;
-            md.alphaCutoff = mat.alphaCutoff;
-            if (mat.doubleSided) md.flags |= 1u;
-            if (mat.alphaMode == fastgltf::AlphaMode::Mask) md.flags |= 2u;
-
-            md.albedoSamplerIndex = defaultSampler;
-            md.normalSamplerIndex = defaultSampler;
-            md.metallicRoughnessSamplerIndex = defaultSampler;
-
-            if (mat.pbrData.baseColorTexture.has_value()) {
-                resolveTex(mat.pbrData.baseColorTexture->textureIndex, md.albedoTexIndex, md.albedoSamplerIndex);
-            }
-            if (mat.normalTexture.has_value()) {
-                resolveTex(mat.normalTexture->textureIndex, md.normalTexIndex, md.normalSamplerIndex);
-            }
-            if (mat.pbrData.metallicRoughnessTexture.has_value()) {
-                resolveTex(mat.pbrData.metallicRoughnessTexture->textureIndex, md.metallicRoughnessTexIndex, md.metallicRoughnessSamplerIndex);
-            }
-
-            build.materials.push_back(md);
-        }
-
-        std::vector<std::vector<SubMesh>> meshSubMeshes(asset.meshes.size());
+        const uint32_t defaultSampler = LoadSamplers(asset, descriptorManager, m_samplerIndices);
+        LoadTextures(asset, filepath.parent_path(), device, queue, descriptorManager, m_textures);
+        BuildMaterials(asset, m_textures, m_samplerIndices, defaultSampler, build.materials);
 
         constexpr float kMaxF = std::numeric_limits<float>::max();
-        std::vector<XMFLOAT3> meshMin(asset.meshes.size(), { kMaxF,  kMaxF,  kMaxF });
-        std::vector<XMFLOAT3> meshMax(asset.meshes.size(), { -kMaxF, -kMaxF, -kMaxF });
+        MeshBoundsTable meshes{
+            .subMeshes = std::vector<std::vector<SubMesh>>(asset.meshes.size()),
+            .minBounds = std::vector<XMFLOAT3>(asset.meshes.size(), { kMaxF,  kMaxF,  kMaxF }),
+            .maxBounds = std::vector<XMFLOAT3>(asset.meshes.size(), { -kMaxF, -kMaxF, -kMaxF })
+        };
 
+        std::vector<Vertex> primVertices;
+        std::vector<uint32_t> primIndices;
         for (size_t meshIdx = 0; meshIdx < asset.meshes.size(); ++meshIdx) {
-            const auto& gltfMesh = asset.meshes[meshIdx];
-
-            for (const auto& primitive : gltfMesh.primitives) {
-                if (primitive.type != fastgltf::PrimitiveType::Triangles) {
+            for (const auto& primitive : asset.meshes[meshIdx].primitives) {
+                if (!ExtractPrimitiveGeometry(asset, primitive, primVertices, primIndices, meshes.minBounds[meshIdx], meshes.maxBounds[meshIdx])) {
                     continue;
                 }
-
-                const auto posIt = primitive.findAttribute("POSITION");
-                if (posIt == primitive.attributes.end()) {
-                    continue;
-                }
-
-                const auto& posAccessor = asset.accessors[posIt->accessorIndex];
-                std::vector<Vertex> primVertices(posAccessor.count);
-
-                fastgltf::iterateAccessorWithIndex<fastgltf::math::fvec3>(
-                    asset, posAccessor, [&](fastgltf::math::fvec3 p, size_t idx) {
-                        const float x = p.x();
-                        const float y = p.y();
-                        const float z = -p.z();
-                        primVertices[idx].position[0] = x;
-                        primVertices[idx].position[1] = y;
-                        primVertices[idx].position[2] = z;
-                        primVertices[idx].normal[0] = 0.0f;
-                        primVertices[idx].normal[1] = 1.0f;
-                        primVertices[idx].normal[2] = 0.0f;
-                        primVertices[idx].uv[0] = 0.0f;
-                        primVertices[idx].uv[1] = 0.0f;
-
-                        meshMin[meshIdx].x = std::min(meshMin[meshIdx].x, x);
-                        meshMin[meshIdx].y = std::min(meshMin[meshIdx].y, y);
-                        meshMin[meshIdx].z = std::min(meshMin[meshIdx].z, z);
-                        meshMax[meshIdx].x = std::max(meshMax[meshIdx].x, x);
-                        meshMax[meshIdx].y = std::max(meshMax[meshIdx].y, y);
-                        meshMax[meshIdx].z = std::max(meshMax[meshIdx].z, z);
-                    }
-                );
-
-                if (const auto normIt = primitive.findAttribute("NORMAL"); normIt != primitive.attributes.end()) {
-                    const auto& normAccessor = asset.accessors[normIt->accessorIndex];
-                    fastgltf::iterateAccessorWithIndex<fastgltf::math::fvec3>(
-                        asset, normAccessor, [&](fastgltf::math::fvec3 n, size_t idx) {
-                            primVertices[idx].normal[0] = n.x();
-                            primVertices[idx].normal[1] = n.y();
-                            primVertices[idx].normal[2] = -n.z();
-                        }
-                    );
-                }
-
-                // UVs
-                if (const auto uvIt = primitive.findAttribute("TEXCOORD_0"); uvIt != primitive.attributes.end()) {
-                    const auto& uvAccessor = asset.accessors[uvIt->accessorIndex];
-                    fastgltf::iterateAccessorWithIndex<fastgltf::math::fvec2>(
-                        asset, uvAccessor, [&](fastgltf::math::fvec2 uv, size_t idx) {
-                            primVertices[idx].uv[0] = uv.x();
-                            primVertices[idx].uv[1] = uv.y();
-                        }
-                    );
-                }
-
-                // Indices
-                std::vector<uint32_t> primIndices;
-                if (primitive.indicesAccessor.has_value()) {
-                    const auto& idxAccessor = asset.accessors[*primitive.indicesAccessor];
-                    primIndices.resize(idxAccessor.count);
-                    fastgltf::iterateAccessorWithIndex<uint32_t>(
-                        asset, idxAccessor, [&](uint32_t index, size_t idx) {
-                            primIndices[idx] = index;
-                        }
-                    );
-                }
-                else {
-                    primIndices.resize(primVertices.size());
-                    for (uint32_t i = 0; i < static_cast<uint32_t>(primIndices.size()); ++i) {
-                        primIndices[i] = i;
-                    }
-                }
-
-                for (size_t i = 0; i + 2 < primIndices.size(); i += 3) {
-                    std::swap(primIndices[i + 1], primIndices[i + 2]);
-                }
-
-                // +1 because index 0 is the fallback default material
                 const uint32_t matIdx = primitive.materialIndex.has_value()
                     ? static_cast<uint32_t>(*primitive.materialIndex) + 1u
                     : 0u;
-
                 const SubMesh sub = AppendPrimitiveMeshlets(build, primVertices, primIndices, matIdx);
                 if (sub.meshletCount > 0) {
-                    meshSubMeshes[meshIdx].push_back(sub);
+                    meshes.subMeshes[meshIdx].push_back(sub);
                 }
             }
         }
 
-        m_drawItems.clear();
         std::vector<InstanceData> instances;
-
-        const size_t sceneIndex = asset.defaultScene.value_or(0);
-
-        m_boundsMin = { kMaxF,  kMaxF,  kMaxF };
-        m_boundsMax = { -kMaxF, -kMaxF, -kMaxF };
-
-        if (sceneIndex < asset.scenes.size()) {
-            fastgltf::iterateSceneNodes(
-                asset,
-                sceneIndex,
-                fastgltf::math::fmat4x4(),
-                [&](fastgltf::Node& node, fastgltf::math::fmat4x4 worldMat) {
-                    if (!node.meshIndex.has_value()) {
-                        return;
-                    }
-
-                    const size_t meshIdx = *node.meshIndex;
-                    if (meshSubMeshes[meshIdx].empty()) {
-                        return;
-                    }
-
-                    const uint32_t instanceIndex = static_cast<uint32_t>(instances.size());
-                    const XMMATRIX worldLH = ConvertGLTFMatrixToLH(worldMat);
-
-                    const XMFLOAT3& lMin = meshMin[meshIdx];
-                    const XMFLOAT3& lMax = meshMax[meshIdx];
-                    for (int i = 0; i < 8; ++i) {
-                        const XMVECTOR corner = XMVectorSet(
-                            (i & 1) ? lMax.x : lMin.x,
-                            (i & 2) ? lMax.y : lMin.y,
-                            (i & 4) ? lMax.z : lMin.z,
-                            1.0f
-                        );
-                        XMFLOAT3 w{};
-                        XMStoreFloat3(&w, XMVector3TransformCoord(corner, worldLH));
-                        m_boundsMin.x = std::min(m_boundsMin.x, w.x);
-                        m_boundsMin.y = std::min(m_boundsMin.y, w.y);
-                        m_boundsMin.z = std::min(m_boundsMin.z, w.z);
-                        m_boundsMax.x = std::max(m_boundsMax.x, w.x);
-                        m_boundsMax.y = std::max(m_boundsMax.y, w.y);
-                        m_boundsMax.z = std::max(m_boundsMax.z, w.z);
-                    }
-
-                    InstanceData inst{};
-                    XMStoreFloat4x4(&inst.world, XMMatrixTranspose(worldLH));
-                    instances.push_back(inst);
-
-                    for (const SubMesh& sub : meshSubMeshes[meshIdx]) {
-                        m_drawItems.push_back({
-                            sub.meshletOffset,
-                            sub.meshletCount,
-                            instanceIndex,
-                            sub.materialIndex
-                            });
-                    }
-                }
-            );
-        }
+        CollectSceneInstances(asset, meshes, instances, m_drawItems, m_boundsMin, m_boundsMax);
 
         if (build.meshlets.empty() || instances.empty()) {
             throw std::runtime_error("glTF asset contains no renderable triangle meshes: " + filepath.string());
@@ -485,8 +570,6 @@ namespace Arcueid::Scene {
         }
         std::cout << "[Model] Textures uploaded: " << validTextures << " / " << asset.images.size()
             << " | Materials: " << build.materials.size() << "\n";
-
-        UploadBuffers(device, queue, descriptorManager, build, instances);
 
         UploadBuffers(device, queue, descriptorManager, build, instances);
     }
