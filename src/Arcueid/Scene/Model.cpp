@@ -15,6 +15,7 @@ namespace Arcueid::Scene {
 
     using namespace DirectX;
     using namespace RHI::DX12;
+    using namespace Scene;
 
     namespace {
 
@@ -449,12 +450,12 @@ namespace Arcueid::Scene {
         build.vertices.insert(build.vertices.end(), primVertices.begin(), primVertices.end());
 
         const size_t maxMeshlets = meshopt_buildMeshletsBound(
-            primIndices.size(), Mesh::MAX_MESHLET_VERTICES, Mesh::MAX_MESHLET_TRIANGLES
+            primIndices.size(), MAX_MESHLET_VERTICES, MAX_MESHLET_TRIANGLES
         );
 
         std::vector<meshopt_Meshlet> rawMeshlets(maxMeshlets);
-        std::vector<uint32_t> localMeshletVertices(maxMeshlets * Mesh::MAX_MESHLET_VERTICES);
-        std::vector<uint8_t> rawMeshletTriangles(maxMeshlets * Mesh::MAX_MESHLET_TRIANGLES * 3);
+        std::vector<uint32_t> localMeshletVertices(maxMeshlets * MAX_MESHLET_VERTICES);
+        std::vector<uint8_t> rawMeshletTriangles(maxMeshlets * MAX_MESHLET_TRIANGLES * 3);
 
         const size_t meshletCount = meshopt_buildMeshlets(
             rawMeshlets.data(),
@@ -465,8 +466,8 @@ namespace Arcueid::Scene {
             &primVertices[0].position[0],
             primVertices.size(),
             sizeof(Vertex),
-            Mesh::MAX_MESHLET_VERTICES,
-            Mesh::MAX_MESHLET_TRIANGLES,
+            MAX_MESHLET_VERTICES,
+            MAX_MESHLET_TRIANGLES,
             0.0f
         );
 

@@ -1,7 +1,4 @@
 add_library(Arcueid STATIC
-    Arcueid.cpp
-    pch.h
-    framework.h
     RootAllocator.h
     LinearAllocator.h
     Platforms/Window.h
@@ -37,9 +34,4 @@ target_link_libraries(Arcueid
 
     PRIVATE
         tsukihime_compiler_options
-)
-
-target_precompile_headers(Arcueid
-    PRIVATE
-        pch.h
 )

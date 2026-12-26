@@ -139,7 +139,7 @@ int main(int argc, char** argv) {
 		else {
 			std::vector<Vertex> sphereVertices;
 			std::vector<uint32_t> sphereIndices;
-			Mesh::GenerateUVSphere(1.0f, 48, 32, sphereVertices, sphereIndices);
+			GenerateUVSphere(1.0f, 48, 32, sphereVertices, sphereIndices);
 			sceneModel.InitializeFromGeometry(device.GetD3D12Device(), &directQueue, &descriptorManager, sphereVertices, sphereIndices);
 		}
 
