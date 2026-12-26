@@ -16,7 +16,7 @@ add_library(Arcueid STATIC
     RHI/DX12DescriptorManager.cpp
     RHI/DX12SwapChain.h
     RHI/DX12SwapChain.cpp
- "RHI/DX12ShaderCompiler.h" "RHI/DX12ShaderCompiler.cpp" "RHI/DX12RootSignature.h" "RHI/DX12RootSignature.cpp" "RHI/DX12Buffer.h" "RHI/DX12Buffer.cpp" "RHI/DX12PipelineState.h" "RHI/DX12PipelineState.cpp" "RHI/DX12Texture.h" "RHI/DX12Texture.cpp" "Scene/Camera.h" "Scene/Camera.cpp" "Scene/CameraController.h" "Scene/CameraController.cpp" "Scene/Mesh.h" "Scene/Mesh.cpp" "Scene/Model.h" "Scene/Model.cpp" "Scene/stb_imageImpl.cpp")
+ "RHI/DX12ShaderCompiler.h" "RHI/DX12ShaderCompiler.cpp" "RHI/DX12RootSignature.h" "RHI/DX12RootSignature.cpp" "RHI/DX12Buffer.h" "RHI/DX12Buffer.cpp" "RHI/DX12PipelineState.h" "RHI/DX12PipelineState.cpp" "RHI/DX12Texture.h" "RHI/DX12Texture.cpp" "Scene/Camera.h" "Scene/Camera.cpp" "Scene/CameraController.h" "Scene/CameraController.cpp" "Scene/Mesh.h" "Scene/Mesh.cpp" "Scene/Model.h" "Scene/Model.cpp" "Scene/stb_imageImpl.cpp" "RHI/DX12MipGenerator.h" "RHI/DX12MipGenerator.cpp")
 target_include_directories(Arcueid
     PUBLIC
         ${CMAKE_SOURCE_DIR}/src

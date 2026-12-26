@@ -125,9 +125,13 @@ int main(int argc, char** argv) {
 		psoDesc.cullMode = D3D12_CULL_MODE_NONE;
 		meshPSO.InitializeMesh(device.GetD3D12Device(), psoDesc);
 
+		DX12MipmapGenerator mipGen;
+		mipGen.Initialize(device.GetD3D12Device(), &descriptorManager, shaderCompiler);
+		
+
 		Model sceneModel;
 		if (argc > 1 && std::filesystem::exists(argv[1])) {
-			sceneModel.LoadFromGLTF(device.GetD3D12Device(), &directQueue, &descriptorManager, argv[1]);
+			sceneModel.LoadFromGLTF(device.GetD3D12Device(), &directQueue, &descriptorManager, argv[1], mipGen);
 			std::cout << "[Shiki] Loaded glTF: " << argv[1]
 				<< " (" << sceneModel.GetDrawItems().size() << " submeshes, "
 				<< sceneModel.GetTotalMeshletCount() << " meshlets)\n";

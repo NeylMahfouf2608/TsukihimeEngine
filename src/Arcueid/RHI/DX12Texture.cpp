@@ -3,7 +3,21 @@
 #include <stdexcept>
 #include "DX12CommandQueue.h"
 #include <cstring>
+#include <algorithm>
+#include <bit>
+
 namespace Arcueid::RHI::DX12 {
+
+    namespace {
+        DXGI_FORMAT ToResourceFormat(DXGI_FORMAT format, D3D12_RESOURCE_FLAGS flags) noexcept {
+            if ((flags & D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS) != 0 &&
+                format == DXGI_FORMAT_R8G8B8A8_UNORM_SRGB) {
+                return DXGI_FORMAT_R8G8B8A8_TYPELESS;
+            }
+            return format;
+        }
+    }
+
 
     DX12Texture::~DX12Texture() {
         Shutdown();
@@ -23,6 +37,10 @@ namespace Arcueid::RHI::DX12 {
         Shutdown();
 
         m_desc = desc;
+        if (m_desc.mipLevels == 0)
+        {
+            m_desc.mipLevels = CalculateMipLevels(desc.width, desc.height);
+        }
         m_descriptorManager = descriptorManager;
 
         D3D12_HEAP_PROPERTIES heapProps{};
@@ -36,12 +54,13 @@ namespace Arcueid::RHI::DX12 {
         resourceDesc.Width = desc.width;
         resourceDesc.Height = desc.height;
         resourceDesc.DepthOrArraySize = 1;
-        resourceDesc.MipLevels = 1;
-        resourceDesc.Format = desc.format;
         resourceDesc.SampleDesc.Count = 1;
         resourceDesc.SampleDesc.Quality = 0;
         resourceDesc.Layout = D3D12_TEXTURE_LAYOUT_UNKNOWN;
         resourceDesc.Flags = desc.flags;
+        resourceDesc.MipLevels = m_desc.mipLevels;
+        resourceDesc.Format = ToResourceFormat(m_desc.format, m_desc.flags);
+
 
         D3D12_CLEAR_VALUE clearValue{};
         const D3D12_CLEAR_VALUE* pClearValue = nullptr;
@@ -115,7 +134,7 @@ namespace Arcueid::RHI::DX12 {
         srvDesc.Format = m_desc.format;
         srvDesc.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D;
         srvDesc.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
-        srvDesc.Texture2D.MipLevels = 1;
+        srvDesc.Texture2D.MipLevels = m_desc.mipLevels;
 
         device->CreateShaderResourceView(m_resource.Get(), &srvDesc, m_srvHandle.cpuHandle);
     }
@@ -164,6 +183,11 @@ namespace Arcueid::RHI::DX12 {
         UINT64 rowSizeInBytes = 0;
         UINT64 totalBytes = 0;
         device->GetCopyableFootprints(&dstDesc, 0, 1, 0, &footprint, &numRows, &rowSizeInBytes, &totalBytes);
+
+        if (footprint.Footprint.Format == DXGI_FORMAT_R8G8B8A8_TYPELESS)
+        {
+            footprint.Footprint.Format = DXGI_FORMAT_R8G8B8A8_UNORM;    
+        }
 
         D3D12_HEAP_PROPERTIES uploadHeap{};
         uploadHeap.Type = D3D12_HEAP_TYPE_UPLOAD;
@@ -241,7 +265,7 @@ namespace Arcueid::RHI::DX12 {
 
         D3D12_TEXTURE_BARRIER toShaderResource{};
         toShaderResource.SyncBefore = D3D12_BARRIER_SYNC_COPY;
-        toShaderResource.SyncAfter = D3D12_BARRIER_SYNC_PIXEL_SHADING;
+        toShaderResource.SyncAfter = D3D12_BARRIER_SYNC_ALL_SHADING;
         toShaderResource.AccessBefore = D3D12_BARRIER_ACCESS_COPY_DEST;
         toShaderResource.AccessAfter = D3D12_BARRIER_ACCESS_SHADER_RESOURCE;
         toShaderResource.LayoutBefore = D3D12_BARRIER_LAYOUT_COPY_DEST;
@@ -256,6 +280,10 @@ namespace Arcueid::RHI::DX12 {
         ID3D12CommandList* lists[] = { cmd.Get() };
         queue->GetD3D12Queue()->ExecuteCommandLists(1, lists);
         queue->Flush();
+    }
+
+    uint32_t DX12Texture::CalculateMipLevels(uint32_t width, uint32_t height) noexcept {
+        return std::max(1u, static_cast<uint32_t>(std::bit_width(std::max(width, height))));
     }
 
 }

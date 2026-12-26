@@ -2,6 +2,7 @@
 
 #include "Mesh.h"
 #include "Arcueid/RHI/DX12Texture.h"
+#include "Arcueid/RHI/DX12MipGenerator.h"
 #include <DirectXMath.h>
 #include <cstdint>
 #include <filesystem>
@@ -32,7 +33,8 @@ namespace Arcueid::Scene {
             ID3D12Device10* device,
             RHI::DX12::DX12CommandQueue* queue,
             RHI::DX12::DX12DescriptorManager* descriptorManager,
-            const std::filesystem::path& filepath
+            const std::filesystem::path& filepath,
+            const RHI::DX12::DX12MipmapGenerator& mipGen
         );
 
         void InitializeFromGeometry(

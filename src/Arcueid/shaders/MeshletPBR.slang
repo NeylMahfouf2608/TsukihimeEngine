@@ -70,6 +70,14 @@ struct MeshletPayload {
 };
 groupshared MeshletPayload sPayload;
 
+float ApplyGeometricSpecularAA(float3 worldNormal, float roughness) {
+    float3 dndu = ddx(worldNormal);
+    float3 dndv = ddy(worldNormal);
+    float variance = 0.25 * (dot(dndu, dndu) + dot(dndv, dndv));
+    float kernelRoughness2 = min(2.0 * variance, 0.18);
+    return sqrt(clamp(roughness * roughness + kernelRoughness2, 0.0016, 1.0));
+}
+
 bool IsVisible(MeshletBounds b, float4x4 world) {
     float3 centerWS = mul(world, float4(b.center, 1.0)).xyz;
     float sx = length(float3(world[0][0], world[1][0], world[2][0]));
@@ -219,6 +227,7 @@ float4 psMain(MSOutput input, bool isFrontFace : SV_IsFrontFace) : SV_Target {
         metallic *= mr.b;
     }
     roughness = clamp(roughness, 0.04, 1.0);
+    roughness = ApplyGeometricSpecularAA(N, roughness);
 
     if (gDraw.debugMeshlets != 0) {
         float3 Ldbg = normalize(float3(0.4, 0.9, -0.3));

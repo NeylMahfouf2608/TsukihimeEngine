@@ -13,6 +13,7 @@ namespace Arcueid::RHI::DX12 {
     struct TextureDesc {
         uint32_t width{ 1 };
         uint32_t height{ 1 };
+        uint32_t mipLevels{ 1 };
         DXGI_FORMAT format{ DXGI_FORMAT_R8G8B8A8_UNORM };
         D3D12_RESOURCE_FLAGS flags{ D3D12_RESOURCE_FLAG_NONE };
         D3D12_BARRIER_LAYOUT initialLayout{ D3D12_BARRIER_LAYOUT_COMMON };
@@ -51,6 +52,8 @@ namespace Arcueid::RHI::DX12 {
         [[nodiscard]] uint32_t GetWidth() const noexcept { return m_desc.width; }
         [[nodiscard]] uint32_t GetHeight() const noexcept { return m_desc.height; }
         [[nodiscard]] DXGI_FORMAT GetFormat() const noexcept { return m_desc.format; }
+        [[nodiscard]] uint32_t GetMipLevels() const noexcept { return m_desc.mipLevels; }
+        [[nodiscard]] static uint32_t CalculateMipLevels(uint32_t width, uint32_t height) noexcept;
 
     private:
         void CreateDSV(ID3D12Device10* device);

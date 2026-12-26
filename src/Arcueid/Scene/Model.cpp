@@ -170,7 +170,8 @@ namespace Arcueid::Scene {
             ID3D12Device10* device,
             DX12CommandQueue* queue,
             DX12DescriptorManager* descriptorManager,
-            std::vector<DX12Texture>& outTextures) {
+            std::vector<DX12Texture>& outTextures,
+            const DX12MipmapGenerator& mipGen) {
 
             const size_t imageCount = asset.images.size();
             std::vector<bool> imageIsSRGB(imageCount, false);
@@ -217,10 +218,14 @@ namespace Arcueid::Scene {
                     TextureDesc texDesc{};
                     texDesc.width = static_cast<uint32_t>(img.width);
                     texDesc.height = static_cast<uint32_t>(img.height);
+                    texDesc.mipLevels = 0u;
                     texDesc.format = imageIsSRGB[i] ? DXGI_FORMAT_R8G8B8A8_UNORM_SRGB : DXGI_FORMAT_R8G8B8A8_UNORM;
+                    texDesc.flags = D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS;
                     texDesc.createSRV = true;
                     tex.Initialize(device, descriptorManager, texDesc);
                     tex.UploadToGPU(device, queue, img.pixels, 4);
+                    mipGen.Generate(device, queue, descriptorManager, tex);
+
                     stbi_image_free(img.pixels);
                 }
                 outTextures.push_back(std::move(tex));
@@ -524,13 +529,14 @@ namespace Arcueid::Scene {
         ID3D12Device10* device,
         DX12CommandQueue* queue,
         DX12DescriptorManager* descriptorManager,
-        const std::filesystem::path& filepath) {
+        const std::filesystem::path& filepath,
+        const DX12MipmapGenerator& mipGen) {
 
         fastgltf::Asset asset = ParseGLTFAsset(filepath);
         BuildData build;
 
         const uint32_t defaultSampler = LoadSamplers(asset, descriptorManager, m_samplerIndices);
-        LoadTextures(asset, filepath.parent_path(), device, queue, descriptorManager, m_textures);
+        LoadTextures(asset, filepath.parent_path(), device, queue, descriptorManager, m_textures, mipGen);
         BuildMaterials(asset, m_textures, m_samplerIndices, defaultSampler, build.materials);
 
         constexpr float kMaxF = std::numeric_limits<float>::max();
