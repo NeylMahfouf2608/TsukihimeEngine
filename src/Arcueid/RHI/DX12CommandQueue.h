@@ -4,6 +4,7 @@
 #include <wrl/client.h>
 #include <atomic>
 #include <cstdint>
+#include <mutex>
 #include <span>
 
 namespace Arcueid::RHI::DX12 {
@@ -35,15 +36,21 @@ namespace Arcueid::RHI::DX12 {
         [[nodiscard]] ID3D12Fence* GetD3D12Fence() const noexcept { return m_fence.Get(); }
         [[nodiscard]] D3D12_COMMAND_LIST_TYPE GetType() const noexcept { return m_type; }
         [[nodiscard]] uint64_t GetLastCompletedFence() noexcept;
+        [[nodiscard]] bool IsDeviceRemoved() const noexcept { return m_deviceRemoved.load(std::memory_order_acquire); }
 
     private:
+        uint64_t SignalLocked();
+        void AdvanceCompletedFence(uint64_t completedValue) noexcept;
+        void CheckDeviceRemovedHR(HRESULT hr) noexcept;
+
         ComPtr<ID3D12CommandQueue> m_queue;
         ComPtr<ID3D12Fence> m_fence;
         D3D12_COMMAND_LIST_TYPE m_type{ D3D12_COMMAND_LIST_TYPE_DIRECT };
 
-        std::atomic<uint64_t> m_nextFenceValue{ 1 };
+        std::mutex m_submitMutex;
+        uint64_t m_nextFenceValue{ 1 };
         std::atomic<uint64_t> m_lastCompletedFenceValue{ 0 };
-        HANDLE m_fenceEvent{ nullptr };
+        std::atomic<bool> m_deviceRemoved{ false };
     };
 
 } // namespace Arcueid::RHI::DX12
