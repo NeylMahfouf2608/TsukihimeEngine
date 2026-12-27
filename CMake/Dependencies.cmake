@@ -57,6 +57,13 @@ FetchContent_Declare(
 )
 FetchContent_MakeAvailable(slang)
 
+FetchContent_Declare(
+    dxc
+    URL "https://github.com/microsoft/DirectXShaderCompiler/releases/download/v1.8.2505.1/dxc_2025_07_14.zip"
+    DOWNLOAD_EXTRACT_TIMESTAMP TRUE
+)
+FetchContent_MakeAvailable(dxc)
+
 add_library(Slang::Slang SHARED IMPORTED GLOBAL)
 set_target_properties(Slang::Slang PROPERTIES
     INTERFACE_INCLUDE_DIRECTORIES "${slang_SOURCE_DIR}/include"
@@ -71,6 +78,14 @@ function(tsukihime_copy_runtime_dlls target_name)
             ${SLANG_RUNTIME_DLLS}
             $<TARGET_FILE_DIR:${target_name}>
         COMMENT "Copying Slang runtime DLLs for ${target_name}"
+    )
+
+    add_custom_command(TARGET ${target_name} POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            "${dxc_SOURCE_DIR}/bin/x64/dxcompiler.dll"
+            "${dxc_SOURCE_DIR}/bin/x64/dxil.dll"
+            $<TARGET_FILE_DIR:${target_name}>
+        COMMENT "Copying DXC runtime DLLs for ${target_name}"
     )
 endfunction()
 
