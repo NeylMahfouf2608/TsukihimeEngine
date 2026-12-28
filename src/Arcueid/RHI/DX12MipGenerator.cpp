@@ -34,6 +34,8 @@ namespace Arcueid::RHI::DX12 {
         DX12DescriptorManager* descriptorManager,
         const DX12ShaderCompiler& shaderCompiler) {
 
+        Shutdown();
+        m_descManager = descriptorManager;
         D3D12_ROOT_PARAMETER1 rootParam{};
         rootParam.ParameterType = D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS;
         rootParam.Constants.ShaderRegister = 0;
@@ -83,9 +85,14 @@ namespace Arcueid::RHI::DX12 {
     }
 
     void DX12MipmapGenerator::Shutdown() noexcept {
+        if (m_descManager && m_linearClampSampler != DescriptorHandle::INVALID_INDEX)
+        {
+            m_descManager->ReleaseImmediate(D3D12_DESCRIPTOR_HEAP_TYPE_SAMPLER, m_linearClampSampler);
+        }
         m_pso.Reset();
         m_rootSignature.Reset();
         m_linearClampSampler = 0xFFFFFFFFu;
+        m_descManager = nullptr;
     }
 
     void DX12MipmapGenerator::Generate(

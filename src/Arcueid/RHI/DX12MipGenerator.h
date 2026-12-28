@@ -14,6 +14,8 @@ namespace Arcueid::RHI::DX12 {
     public:
         DX12MipmapGenerator() = default;
         ~DX12MipmapGenerator();
+        DX12MipmapGenerator(const DX12MipmapGenerator&) = delete;
+        DX12MipmapGenerator& operator=(const DX12MipmapGenerator&) = delete;
 
         void Initialize(
             ID3D12Device10* device,
@@ -29,6 +31,7 @@ namespace Arcueid::RHI::DX12 {
             DX12Texture& texture) const;
 
     private:
+        DX12DescriptorManager* m_descManager{ nullptr };
         Microsoft::WRL::ComPtr<ID3D12RootSignature> m_rootSignature;
         Microsoft::WRL::ComPtr<ID3D12PipelineState> m_pso;
         uint32_t m_linearClampSampler{ 0xFFFFFFFFu };
