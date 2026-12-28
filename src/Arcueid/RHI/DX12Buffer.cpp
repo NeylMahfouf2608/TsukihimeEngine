@@ -29,6 +29,8 @@ namespace Arcueid::RHI::DX12 {
         assert(desc.sizeInBytes > 0);
         assert(!(desc.createUAV && desc.usage != BufferUsage::Default) && "UAV buffers must use Default heap.");
 
+        Shutdown();
+
         if (desc.createSRV || desc.createUAV) {
             assert(descriptorManager != nullptr);
         }
@@ -69,10 +71,15 @@ namespace Arcueid::RHI::DX12 {
             throw std::runtime_error("Failed to create D3D12 Buffer resource.");
         }
 
-        if (desc.usage == BufferUsage::Upload || desc.usage == BufferUsage::Readback) {
+        if (desc.usage == BufferUsage::Upload) {
             D3D12_RANGE readRange{ 0, 0 };
             if (FAILED(m_resource->Map(0, &readRange, &m_mappedData))) {
-                throw std::runtime_error("Failed to map D3D12 Buffer.");
+                throw std::runtime_error("Failed to map D3D12 Upload Buffer.");
+            }
+        }
+        else if (desc.usage == BufferUsage::Readback) {
+            if (FAILED(m_resource->Map(0, nullptr, &m_mappedData))) {
+                throw std::runtime_error("Failed to map D3D12 Readback Buffer.");
             }
         }
 
@@ -111,6 +118,7 @@ namespace Arcueid::RHI::DX12 {
         assert(m_mappedData != nullptr && "UpdateData requires a CPU-mapped (Upload) buffer.");
         assert(data != nullptr);
         assert(offsetInBytes + sizeInBytes <= m_desc.sizeInBytes);
+        assert(m_desc.usage == BufferUsage::Upload && "UpdateData requires an upload buffer.");
 
         std::memcpy(static_cast<uint8_t*>(m_mappedData) + offsetInBytes, data, sizeInBytes);
     }
