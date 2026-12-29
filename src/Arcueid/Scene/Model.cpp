@@ -366,6 +366,12 @@ namespace Arcueid::Scene {
                 if (mat.pbrData.metallicRoughnessTexture.has_value()) {
                     resolveTex(mat.pbrData.metallicRoughnessTexture->textureIndex, md.metallicRoughnessTexIndex, md.metallicRoughnessSamplerIndex);
                 }
+                if (mat.pbrData.metallicRoughnessTexture.has_value()) {
+                    resolveTex(mat.pbrData.metallicRoughnessTexture->textureIndex, md.metallicRoughnessTexIndex, md.metallicRoughnessSamplerIndex);
+                }
+                else if (md.metallicFactor == 1.0f && mat.pbrData.baseColorTexture.has_value()) {
+                    md.metallicFactor = 0.0f;
+                }
 
                 outMaterials.push_back(md);
             }
