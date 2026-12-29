@@ -65,8 +65,8 @@ void ExtractFrustumPlanesLH(XMMATRIX viewProj, XMFLOAT4 outPlanes[6]) noexcept {
 	outPlanes[1] = normalizePlane(m._14 - m._11, m._24 - m._21, m._34 - m._31, m._44 - m._41); // Right
 	outPlanes[2] = normalizePlane(m._14 + m._12, m._24 + m._22, m._34 + m._32, m._44 + m._42); // Bottom
 	outPlanes[3] = normalizePlane(m._14 - m._12, m._24 - m._22, m._34 - m._32, m._44 - m._42); // Top
-	outPlanes[4] = normalizePlane(m._13, m._23, m._33, m._43);         // Near
-	outPlanes[5] = normalizePlane(m._14 - m._13, m._24 - m._23, m._34 - m._33, m._44 - m._43); // Far
+	outPlanes[4] = normalizePlane(m._14 - m._13, m._24 - m._23, m._34 - m._33, m._44 - m._43); // Near (z <= w)
+	outPlanes[5] = normalizePlane(m._13, m._23, m._33, m._43);                                 // Far  (z >= 0)
 }
 
 int main(int argc, char** argv) {
@@ -95,7 +95,7 @@ int main(int argc, char** argv) {
 			depthDesc.flags = D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL;
 			depthDesc.initialLayout = D3D12_BARRIER_LAYOUT_DEPTH_STENCIL_WRITE;
 			depthDesc.createDSV = true;
-			depthDesc.clearDepth = 1.0f;
+			depthDesc.clearDepth = 0.0f;
 			depthBuffer.Initialize(device.GetD3D12Device(), &descriptorManager, depthDesc);
 			};
 		createDepthBuffer(swapChain.GetWidth(), swapChain.GetHeight());
@@ -123,6 +123,8 @@ int main(int argc, char** argv) {
 		psoDesc.depthEnable = true;
 		psoDesc.dsvFormat = DXGI_FORMAT_D32_FLOAT;
 		psoDesc.cullMode = D3D12_CULL_MODE_NONE;
+		psoDesc.rtvFormat = DX12SwapChain::RTV_FORMAT;
+		psoDesc.depthFunc = D3D12_COMPARISON_FUNC_GREATER_EQUAL;
 		meshPSO.InitializeMesh(device.GetD3D12Device(), psoDesc);
 
 		DX12MipmapGenerator mipGen;
@@ -257,10 +259,10 @@ int main(int argc, char** argv) {
 			barrierGroup.pTextureBarriers = &toRenderTarget;
 			cmd->Barrier(1, &barrierGroup);
 
-			const float clearColor[4] = { 0.08f, 0.09f, 0.14f, 1.0f };
+			const float clearColor[4] = { 0.007f, 0.009f, 0.017f, 1.0f };
 			D3D12_CPU_DESCRIPTOR_HANDLE dsv = depthBuffer.GetDSV().cpuHandle;
 			cmd->ClearRenderTargetView(rtv, clearColor, 0, nullptr);
-			cmd->ClearDepthStencilView(dsv, D3D12_CLEAR_FLAG_DEPTH, 1.0f, 0, 0, nullptr);
+			cmd->ClearDepthStencilView(dsv, D3D12_CLEAR_FLAG_DEPTH, 0.0f, 0, 0, nullptr);
 			cmd->OMSetRenderTargets(1, &rtv, FALSE, &dsv);
 
 			D3D12_VIEWPORT viewport{ 0.0f, 0.0f, static_cast<float>(swapChain.GetWidth()), static_cast<float>(swapChain.GetHeight()), 0.0f, 1.0f };

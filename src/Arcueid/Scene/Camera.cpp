@@ -111,7 +111,7 @@ namespace Arcueid::Scene {
     }
 
     void Camera::UpdateProjectionMatrix() const noexcept {
-        XMStoreFloat4x4(&m_projMatrix, XMMatrixPerspectiveFovLH(m_fovY, m_aspectRatio, m_nearZ, m_farZ));
+        XMStoreFloat4x4(&m_projMatrix, XMMatrixPerspectiveFovLH(m_fovY, m_aspectRatio, m_farZ, m_nearZ));
         m_projDirty = false;
     }
 

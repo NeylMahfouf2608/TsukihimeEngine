@@ -118,11 +118,15 @@ namespace Arcueid::RHI::DX12 {
     void DX12SwapChain::CreateRenderTargetViews() {
         ID3D12Device10* d3dDevice = m_device->GetD3D12Device();
 
+        D3D12_RENDER_TARGET_VIEW_DESC rtvDesc{ };
+        rtvDesc.Format = RTV_FORMAT;
+        rtvDesc.ViewDimension = D3D12_RTV_DIMENSION_TEXTURE2D;
+
         for (uint32_t i = 0; i < BUFFER_COUNT; ++i) {
             if (FAILED(m_swapChain->GetBuffer(i, IID_PPV_ARGS(&m_backBuffers[i])))) {
                 throw std::runtime_error("Failed to retrieve SwapChain back buffer.");
             }
-            d3dDevice->CreateRenderTargetView(m_backBuffers[i].Get(), nullptr, m_rtvHandles[i].cpuHandle);
+            d3dDevice->CreateRenderTargetView(m_backBuffers[i].Get(), &rtvDesc, m_rtvHandles[i].cpuHandle);
         }
     }
 

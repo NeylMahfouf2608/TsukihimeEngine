@@ -65,6 +65,7 @@ namespace Arcueid::RHI::DX12 {
         psoDesc.RTVFormats[0] = desc.rtvFormat;
         psoDesc.SampleDesc.Count = 1;
         psoDesc.SampleDesc.Quality = 0;
+        psoDesc.DepthStencilState.DepthFunc = desc.depthFunc;
 
 
 
@@ -104,6 +105,7 @@ namespace Arcueid::RHI::DX12 {
         stream.rtvFormats.value.RTFormats[0] = desc.rtvFormat;
         stream.dsvFormat.value = desc.depthEnable ? desc.dsvFormat : DXGI_FORMAT_UNKNOWN;
         stream.sampleDesc.value = { 1, 0 };
+        stream.depthStencil.value.DepthFunc = desc.depthFunc;
 
         D3D12_PIPELINE_STATE_STREAM_DESC streamDesc{};
         streamDesc.SizeInBytes = sizeof(stream);

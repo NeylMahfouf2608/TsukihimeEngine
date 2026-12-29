@@ -17,6 +17,7 @@ namespace Arcueid::RHI::DX12 {
         D3D12_FILL_MODE fillMode{ D3D12_FILL_MODE_SOLID };
         D3D12_PRIMITIVE_TOPOLOGY_TYPE topologyType{ D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE };
         DXGI_FORMAT dsvFormat{ DXGI_FORMAT_UNKNOWN };
+        D3D12_COMPARISON_FUNC depthFunc{ D3D12_COMPARISON_FUNC_GREATER_EQUAL };
         bool depthEnable{ false };
     };
 
@@ -30,6 +31,8 @@ namespace Arcueid::RHI::DX12 {
         bool depthEnable{ false };
         D3D12_CULL_MODE cullMode{ D3D12_CULL_MODE_BACK };
         D3D12_FILL_MODE fillMode{ D3D12_FILL_MODE_SOLID };
+        D3D12_COMPARISON_FUNC depthFunc{ D3D12_COMPARISON_FUNC_GREATER_EQUAL };
+
     };
 
     class DX12PipelineState {

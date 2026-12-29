@@ -18,6 +18,7 @@ namespace Arcueid::RHI::DX12 {
     public:
         static constexpr uint32_t BUFFER_COUNT = 3;
         static constexpr DXGI_FORMAT FORMAT = DXGI_FORMAT_R8G8B8A8_UNORM;
+        static constexpr DXGI_FORMAT RTV_FORMAT = DXGI_FORMAT_R8G8B8A8_UNORM_SRGB;
 
         DX12SwapChain() = default;
         ~DX12SwapChain();

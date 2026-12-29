@@ -256,6 +256,5 @@ float4 psMain(MSOutput input, bool isFrontFace : SV_IsFrontFace) : SV_Target {
     float3 ambient = lerp(groundColor, skyColor, N.y * 0.5 + 0.5) * baseColor.rgb * (1.0 - metallic * 0.5);
 
     float3 color = ACESFilm(Lo + ambient);
-    color = pow(color, 1.0 / 2.2);
     return float4(color, 1.0);
 }
