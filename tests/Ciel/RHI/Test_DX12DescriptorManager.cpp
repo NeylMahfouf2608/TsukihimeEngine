@@ -66,6 +66,29 @@ TEST_CASE("DX12DescriptorManager manages bindless and CPU-only heaps", "[RHI][DX
         REQUIRE_FALSE(overflow.IsValid());
     }
 
+    SECTION("GetOrCreateSampler deduplicates identical sampler descriptions") {
+        D3D12_SAMPLER_DESC descA{};
+        descA.Filter = D3D12_FILTER_ANISOTROPIC;
+        descA.AddressU = D3D12_TEXTURE_ADDRESS_MODE_WRAP;
+        descA.AddressV = D3D12_TEXTURE_ADDRESS_MODE_WRAP;
+        descA.AddressW = D3D12_TEXTURE_ADDRESS_MODE_WRAP;
+        descA.MaxAnisotropy = 16;
+        descA.ComparisonFunc = D3D12_COMPARISON_FUNC_NEVER;
+        descA.MaxLOD = D3D12_FLOAT32_MAX;
+
+        D3D12_SAMPLER_DESC descB = descA;
+        descB.Filter = D3D12_FILTER_MIN_MAG_MIP_POINT;
+        descB.MaxAnisotropy = 1;
+
+        const uint32_t s0 = manager.GetOrCreateSampler(descA);
+        const uint32_t s1 = manager.GetOrCreateSampler(descA);
+        const uint32_t s2 = manager.GetOrCreateSampler(descB);
+
+        REQUIRE(s0 == s1);
+        REQUIRE(s0 != s2);
+        REQUIRE(manager.GetAllocatedCount(D3D12_DESCRIPTOR_HEAP_TYPE_SAMPLER) == 2);
+    }
+
     manager.Shutdown();
     device.Shutdown();
 }

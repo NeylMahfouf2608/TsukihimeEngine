@@ -147,6 +147,7 @@ namespace Arcueid::RHI::DX12 {
 
     void DX12DescriptorManager::Initialize(ID3D12Device* device, const DescriptorHeapConfig& config) {
         assert(device != nullptr);
+        Shutdown();
 
         m_device = device;
         m_heaps[D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV].Initialize(
@@ -160,12 +161,33 @@ namespace Arcueid::RHI::DX12 {
     }
 
     void DX12DescriptorManager::Shutdown() noexcept {
+        {
+            std::lock_guard<std::mutex> lock(m_samplerCacheMutex);
+            m_samplerCache.clear();
+        }
         for (auto& heap : m_heaps) {
             heap.Shutdown();
         }
         m_device = nullptr;
     }
 
+    uint32_t DX12DescriptorManager::GetOrCreateSampler(const D3D12_SAMPLER_DESC& desc) {
+        assert(m_device != nullptr);
+
+        std::lock_guard<std::mutex> lock(m_samplerCacheMutex);
+        if (auto it = m_samplerCache.find(desc); it != m_samplerCache.end()) {
+            return it->second;
+        }
+
+        const DescriptorHandle handle = Allocate(D3D12_DESCRIPTOR_HEAP_TYPE_SAMPLER);
+        if (!handle.IsValid()) {
+            throw std::runtime_error("Sampler Descriptor Heap exhausted.");
+        }
+
+        m_device->CreateSampler(&desc, handle.cpuHandle);
+        m_samplerCache.emplace(desc, handle.index);
+        return handle.index;
+    }
     DescriptorHandle DX12DescriptorManager::Allocate(D3D12_DESCRIPTOR_HEAP_TYPE type) {
         return m_heaps[type].Allocate();
     }
@@ -208,17 +230,4 @@ namespace Arcueid::RHI::DX12 {
     uint32_t DX12DescriptorManager::GetCapacity(D3D12_DESCRIPTOR_HEAP_TYPE type) const noexcept {
         return m_heaps[type].GetCapacity();
     }
-
-    uint32_t DX12DescriptorManager::CreateSampler(const D3D12_SAMPLER_DESC& desc)
-    {
-        assert(m_device != nullptr);
-        const DescriptorHandle handle = Allocate(D3D12_DESCRIPTOR_HEAP_TYPE_SAMPLER);
-        if (!handle.IsValid())
-        {
-            throw std::runtime_error("Sampler Descriptor Heap probably exhausted");
-        }
-        m_device->CreateSampler(&desc, handle.cpuHandle);
-        return handle.index;
-    }
-
 }
