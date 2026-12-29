@@ -29,6 +29,12 @@ namespace Arcueid::Scene {
 
     class Model {
     public:
+        Model() = default;
+        Model(const Model&) = delete;
+        Model operator=(const Model&) = delete;
+
+        void Shutdown() noexcept;
+
         void LoadFromGLTF(
             ID3D12Device10* device,
             RHI::DX12::DX12CommandQueue* queue,
