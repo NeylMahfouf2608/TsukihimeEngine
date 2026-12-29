@@ -76,7 +76,7 @@ namespace Arcueid::RHI::DX12 {
         sampDesc.AddressW = D3D12_TEXTURE_ADDRESS_MODE_CLAMP;
         sampDesc.ComparisonFunc = D3D12_COMPARISON_FUNC_NEVER;
         sampDesc.MaxLOD = D3D12_FLOAT32_MAX;
-        m_linearClampSampler = descriptorManager->CreateSampler(sampDesc);
+        m_linearClampSampler = descriptorManager->GetOrCreateSampler(sampDesc);
     }
 
     DX12MipmapGenerator::~DX12MipmapGenerator()
@@ -85,13 +85,8 @@ namespace Arcueid::RHI::DX12 {
     }
 
     void DX12MipmapGenerator::Shutdown() noexcept {
-        if (m_descManager && m_linearClampSampler != DescriptorHandle::INVALID_INDEX)
-        {
-            m_descManager->ReleaseImmediate(D3D12_DESCRIPTOR_HEAP_TYPE_SAMPLER, m_linearClampSampler);
-        }
         m_pso.Reset();
         m_rootSignature.Reset();
-        m_linearClampSampler = 0xFFFFFFFFu;
         m_descManager = nullptr;
     }
 

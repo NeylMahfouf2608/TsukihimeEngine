@@ -6,7 +6,10 @@
 #include <DirectXMath.h>
 #include <cstdint>
 #include <filesystem>
+#include <span>
 #include <vector>
+
+struct meshopt_Meshlet;
 
 namespace Arcueid::Scene {
 
@@ -30,8 +33,10 @@ namespace Arcueid::Scene {
     class Model {
     public:
         Model() = default;
+        ~Model();
+
         Model(const Model&) = delete;
-        Model operator=(const Model&) = delete;
+        Model& operator=(const Model&) = delete;
 
         void Shutdown() noexcept;
 
@@ -73,6 +78,11 @@ namespace Arcueid::Scene {
             std::vector<uint32_t> packedTriangles;
             std::vector<MeshletBounds> meshletBounds;
             std::vector<MaterialData> materials;
+
+            // Reusable scratch buffers across primitives
+            std::vector<meshopt_Meshlet> scratchMeshlets;
+            std::vector<uint32_t> scratchMeshletVertices;
+            std::vector<uint8_t> scratchMeshletTriangles;
         };
 
         static SubMesh AppendPrimitiveMeshlets(
@@ -99,8 +109,6 @@ namespace Arcueid::Scene {
         RHI::DX12::DX12Buffer m_materialBuffer;
 
         std::vector<RHI::DX12::DX12Texture> m_textures;
-        std::vector<uint32_t> m_samplerIndices;
-
         std::vector<DrawItem> m_drawItems;
         uint32_t m_totalMeshletCount{ 0 };
 

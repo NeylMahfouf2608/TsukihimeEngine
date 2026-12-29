@@ -2,25 +2,31 @@
 #include <fastgltf/core.hpp>
 #include <fastgltf/tools.hpp>
 #include <meshoptimizer.h>
-#include <algorithm>
-#include <cstring>
-#include <limits>
-#include <stdexcept>
-#include <iostream>
 #include <stb_image.h>
-#include <thread>
+#include <algorithm>
 #include <atomic>
+#include <cassert>
+#include <cstring>
+#include <fstream>
+#include <iostream>
+#include <limits>
+#include <memory>
+#include <stdexcept>
+#include <thread>
 
 namespace Arcueid::Scene {
 
     using namespace DirectX;
     using namespace RHI::DX12;
-    using namespace Scene;
 
     namespace {
 
+        constexpr float kMeshletConeWeight = 0.25f;
+
+        using StbiPtr = std::unique_ptr<stbi_uc, decltype(&stbi_image_free)>;
+
         struct DecodedImage {
-            stbi_uc* pixels{ nullptr };
+            StbiPtr pixels{ nullptr, &stbi_image_free };
             int width{ 0 };
             int height{ 0 };
         };
@@ -53,6 +59,56 @@ namespace Arcueid::Scene {
             return desc;
         }
 
+        void ApplyGLTFFilter(const fastgltf::Sampler& gltfSampler, D3D12_SAMPLER_DESC& desc) noexcept {
+            if (!gltfSampler.minFilter.has_value() && !gltfSampler.magFilter.has_value()) {
+                desc.Filter = D3D12_FILTER_ANISOTROPIC;
+                desc.MaxAnisotropy = 16;
+                return;
+            }
+
+            const bool magLinear = gltfSampler.magFilter.value_or(fastgltf::Filter::Linear) != fastgltf::Filter::Nearest;
+
+            bool minLinear = true;
+            bool mipLinear = true;
+            if (gltfSampler.minFilter.has_value()) {
+                switch (*gltfSampler.minFilter) {
+                case fastgltf::Filter::Nearest:
+                case fastgltf::Filter::NearestMipMapNearest:
+                    minLinear = false;
+                    mipLinear = false;
+                    break;
+                case fastgltf::Filter::NearestMipMapLinear:
+                    minLinear = false;
+                    mipLinear = true;
+                    break;
+                case fastgltf::Filter::LinearMipMapNearest:
+                    minLinear = true;
+                    mipLinear = false;
+                    break;
+                case fastgltf::Filter::Linear:
+                case fastgltf::Filter::LinearMipMapLinear:
+                default:
+                    minLinear = true;
+                    mipLinear = true;
+                    break;
+                }
+            }
+
+            if (minLinear && magLinear && mipLinear) {
+                desc.Filter = D3D12_FILTER_ANISOTROPIC;
+                desc.MaxAnisotropy = 16;
+            }
+            else {
+                desc.Filter = D3D12_ENCODE_BASIC_FILTER(
+                    minLinear ? D3D12_FILTER_TYPE_LINEAR : D3D12_FILTER_TYPE_POINT,
+                    magLinear ? D3D12_FILTER_TYPE_LINEAR : D3D12_FILTER_TYPE_POINT,
+                    mipLinear ? D3D12_FILTER_TYPE_LINEAR : D3D12_FILTER_TYPE_POINT,
+                    D3D12_FILTER_REDUCTION_TYPE_STANDARD
+                );
+                desc.MaxAnisotropy = 1;
+            }
+        }
+
         XMMATRIX ConvertGLTFMatrixToLH(const fastgltf::math::fmat4x4& gltfMat) noexcept {
             XMFLOAT4X4 m{};
             std::memcpy(&m, gltfMat.data(), sizeof(XMFLOAT4X4));
@@ -68,7 +124,28 @@ namespace Arcueid::Scene {
             return XMLoadFloat4x4(&m);
         }
 
+        std::vector<std::byte> ReadFileBytes(const std::filesystem::path& path) {
+            std::ifstream file(path, std::ios::binary | std::ios::ate);
+            if (!file) {
+                return {};
+            }
+            const std::streamsize size = file.tellg();
+            if (size <= 0) {
+                return {};
+            }
+            file.seekg(0, std::ios::beg);
+
+            std::vector<std::byte> bytes(static_cast<size_t>(size));
+            if (!file.read(reinterpret_cast<char*>(bytes.data()), size)) {
+                return {};
+            }
+            return bytes;
+        }
+
         stbi_uc* DecodeImageFromMemory(const std::byte* data, size_t size, int& width, int& height, int& channels) {
+            if (!data || size == 0 || size > static_cast<size_t>(std::numeric_limits<int>::max())) {
+                return nullptr;
+            }
             return stbi_load_from_memory(
                 reinterpret_cast<const stbi_uc*>(data),
                 static_cast<int>(size),
@@ -85,7 +162,6 @@ namespace Arcueid::Scene {
             fastgltf::Parser parser;
             constexpr auto options =
                 fastgltf::Options::LoadExternalBuffers |
-                fastgltf::Options::DecomposeNodeMatrices |
                 fastgltf::Options::LoadExternalImages;
 
             auto assetExpected = parser.loadGltf(data.get(), filepath.parent_path(), options);
@@ -104,7 +180,7 @@ namespace Arcueid::Scene {
             DX12DescriptorManager* descriptorManager,
             std::vector<uint32_t>& outSamplers) {
 
-            const uint32_t defaultSampler = descriptorManager->CreateSampler(MakeDefaultSamplerDesc());
+            const uint32_t defaultSampler = descriptorManager->GetOrCreateSampler(MakeDefaultSamplerDesc());
             outSamplers.clear();
             outSamplers.reserve(asset.samplers.size());
 
@@ -112,11 +188,8 @@ namespace Arcueid::Scene {
                 D3D12_SAMPLER_DESC desc = MakeDefaultSamplerDesc();
                 desc.AddressU = ToDX12Wrap(gltfSampler.wrapS);
                 desc.AddressV = ToDX12Wrap(gltfSampler.wrapT);
-                if (gltfSampler.magFilter == fastgltf::Filter::Nearest &&
-                    gltfSampler.minFilter == fastgltf::Filter::Nearest) {
-                    desc.Filter = D3D12_FILTER_MIN_MAG_MIP_POINT;
-                }
-                outSamplers.push_back(descriptorManager->CreateSampler(desc));
+                ApplyGLTFFilter(gltfSampler, desc);
+                outSamplers.push_back(descriptorManager->GetOrCreateSampler(desc));
             }
             return defaultSampler;
         }
@@ -133,7 +206,10 @@ namespace Arcueid::Scene {
                 [](const auto&) {},
                 [&](const fastgltf::sources::URI& uri) {
                     const std::filesystem::path imgPath = baseDir / uri.uri.fspath();
-                    pixels = stbi_load(imgPath.string().c_str(), &width, &height, &channels, STBI_rgb_alpha);
+                    const std::vector<std::byte> fileBytes = ReadFileBytes(imgPath);
+                    if (!fileBytes.empty()) {
+                        pixels = DecodeImageFromMemory(fileBytes.data(), fileBytes.size(), width, height, channels);
+                    }
                 },
                 [&](const fastgltf::sources::Array& arr) {
                     pixels = DecodeImageFromMemory(arr.bytes.data(), arr.bytes.size(), width, height, channels);
@@ -162,7 +238,7 @@ namespace Arcueid::Scene {
                 }
                 }, source);
 
-            return { pixels, width, height };
+            return { StbiPtr(pixels, &stbi_image_free), width, height };
         }
 
         void LoadTextures(
@@ -180,7 +256,10 @@ namespace Arcueid::Scene {
                 if (mat.pbrData.baseColorTexture.has_value()) {
                     const size_t texIdx = mat.pbrData.baseColorTexture->textureIndex;
                     if (texIdx < asset.textures.size() && asset.textures[texIdx].imageIndex.has_value()) {
-                        imageIsSRGB[*asset.textures[texIdx].imageIndex] = true;
+                        const size_t imgIdx = *asset.textures[texIdx].imageIndex;
+                        if (imgIdx < imageCount) {
+                            imageIsSRGB[imgIdx] = true;
+                        }
                     }
                 }
             }
@@ -214,7 +293,7 @@ namespace Arcueid::Scene {
             outTextures.reserve(imageCount);
             for (size_t i = 0; i < imageCount; ++i) {
                 DX12Texture tex;
-                const auto& img = decodedImages[i];
+                auto& img = decodedImages[i];
                 if (img.pixels && img.width > 0 && img.height > 0) {
                     TextureDesc texDesc{};
                     texDesc.width = static_cast<uint32_t>(img.width);
@@ -224,10 +303,10 @@ namespace Arcueid::Scene {
                     texDesc.flags = D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS;
                     texDesc.createSRV = true;
                     tex.Initialize(device, descriptorManager, texDesc);
-                    tex.UploadToGPU(device, queue, img.pixels, 4);
+                    tex.UploadToGPU(device, queue, img.pixels.get(), 4);
                     mipGen.Generate(device, queue, descriptorManager, tex);
 
-                    stbi_image_free(img.pixels);
+                    img.pixels.reset();
                 }
                 outTextures.push_back(std::move(tex));
             }
@@ -309,6 +388,10 @@ namespace Arcueid::Scene {
             }
 
             const auto& posAccessor = asset.accessors[posIt->accessorIndex];
+            if (posAccessor.count == 0) {
+                return false;
+            }
+
             outVertices.resize(posAccessor.count);
 
             fastgltf::iterateAccessorWithIndex<fastgltf::math::fvec3>(
@@ -328,23 +411,27 @@ namespace Arcueid::Scene {
 
             if (const auto normIt = primitive.findAttribute("NORMAL"); normIt != primitive.attributes.end()) {
                 const auto& normAccessor = asset.accessors[normIt->accessorIndex];
-                fastgltf::iterateAccessorWithIndex<fastgltf::math::fvec3>(
-                    asset, normAccessor, [&](fastgltf::math::fvec3 n, size_t idx) {
-                        outVertices[idx].normal[0] = n.x();
-                        outVertices[idx].normal[1] = n.y();
-                        outVertices[idx].normal[2] = -n.z();
-                    }
-                );
+                if (normAccessor.count == outVertices.size()) {
+                    fastgltf::iterateAccessorWithIndex<fastgltf::math::fvec3>(
+                        asset, normAccessor, [&](fastgltf::math::fvec3 n, size_t idx) {
+                            outVertices[idx].normal[0] = n.x();
+                            outVertices[idx].normal[1] = n.y();
+                            outVertices[idx].normal[2] = -n.z();
+                        }
+                    );
+                }
             }
 
             if (const auto uvIt = primitive.findAttribute("TEXCOORD_0"); uvIt != primitive.attributes.end()) {
                 const auto& uvAccessor = asset.accessors[uvIt->accessorIndex];
-                fastgltf::iterateAccessorWithIndex<fastgltf::math::fvec2>(
-                    asset, uvAccessor, [&](fastgltf::math::fvec2 uv, size_t idx) {
-                        outVertices[idx].uv[0] = uv.x();
-                        outVertices[idx].uv[1] = uv.y();
-                    }
-                );
+                if (uvAccessor.count == outVertices.size()) {
+                    fastgltf::iterateAccessorWithIndex<fastgltf::math::fvec2>(
+                        asset, uvAccessor, [&](fastgltf::math::fvec2 uv, size_t idx) {
+                            outVertices[idx].uv[0] = uv.x();
+                            outVertices[idx].uv[1] = uv.y();
+                        }
+                    );
+                }
             }
 
             if (primitive.indicesAccessor.has_value()) {
@@ -361,6 +448,10 @@ namespace Arcueid::Scene {
                 for (uint32_t i = 0; i < static_cast<uint32_t>(outIndices.size()); ++i) {
                     outIndices[i] = i;
                 }
+            }
+
+            if (outIndices.size() < 3) {
+                return false;
             }
 
             // Flip triangle winding (CCW -> CW for Left-Handed)
@@ -399,7 +490,7 @@ namespace Arcueid::Scene {
                         return;
                     }
                     const size_t meshIdx = *node.meshIndex;
-                    if (meshes.subMeshes[meshIdx].empty()) {
+                    if (meshIdx >= meshes.subMeshes.size() || meshes.subMeshes[meshIdx].empty()) {
                         return;
                     }
 
@@ -438,29 +529,52 @@ namespace Arcueid::Scene {
 
     } // namespace
 
+    Model::~Model() {
+        Shutdown();
+    }
+
+    void Model::Shutdown() noexcept {
+        m_vertexBuffer.Shutdown();
+        m_meshletBuffer.Shutdown();
+        m_meshletVerticesBuffer.Shutdown();
+        m_meshletTrianglesBuffer.Shutdown();
+        m_meshletBoundsBuffer.Shutdown();
+        m_instanceBuffer.Shutdown();
+        m_materialBuffer.Shutdown();
+
+        m_textures.clear();
+        m_drawItems.clear();
+        m_totalMeshletCount = 0;
+        m_boundsMin = { 0.0f, 0.0f, 0.0f };
+        m_boundsMax = { 0.0f, 0.0f, 0.0f };
+    }
+
     SubMesh Model::AppendPrimitiveMeshlets(
         BuildData& build,
         std::span<const Vertex> primVertices,
         std::span<const uint32_t> primIndices,
         uint32_t materialIndex) {
 
-        const uint32_t baseVertex = static_cast<uint32_t>(build.vertices.size());
         const uint32_t meshletOffset = static_cast<uint32_t>(build.meshlets.size());
+        if (primVertices.empty() || primIndices.size() < 3) {
+            return { meshletOffset, 0, materialIndex };
+        }
 
+        const uint32_t baseVertex = static_cast<uint32_t>(build.vertices.size());
         build.vertices.insert(build.vertices.end(), primVertices.begin(), primVertices.end());
 
         const size_t maxMeshlets = meshopt_buildMeshletsBound(
             primIndices.size(), MAX_MESHLET_VERTICES, MAX_MESHLET_TRIANGLES
         );
 
-        std::vector<meshopt_Meshlet> rawMeshlets(maxMeshlets);
-        std::vector<uint32_t> localMeshletVertices(maxMeshlets * MAX_MESHLET_VERTICES);
-        std::vector<uint8_t> rawMeshletTriangles(maxMeshlets * MAX_MESHLET_TRIANGLES * 3);
+        build.scratchMeshlets.resize(maxMeshlets);
+        build.scratchMeshletVertices.resize(maxMeshlets * MAX_MESHLET_VERTICES);
+        build.scratchMeshletTriangles.resize(maxMeshlets * MAX_MESHLET_TRIANGLES * 3);
 
         const size_t meshletCount = meshopt_buildMeshlets(
-            rawMeshlets.data(),
-            localMeshletVertices.data(),
-            rawMeshletTriangles.data(),
+            build.scratchMeshlets.data(),
+            build.scratchMeshletVertices.data(),
+            build.scratchMeshletTriangles.data(),
             primIndices.data(),
             primIndices.size(),
             &primVertices[0].position[0],
@@ -468,36 +582,43 @@ namespace Arcueid::Scene {
             sizeof(Vertex),
             MAX_MESHLET_VERTICES,
             MAX_MESHLET_TRIANGLES,
-            0.0f
+            kMeshletConeWeight
         );
 
         if (meshletCount == 0) {
             return { meshletOffset, 0, materialIndex };
         }
 
-        const meshopt_Meshlet& last = rawMeshlets[meshletCount - 1];
-        localMeshletVertices.resize(last.vertex_offset + last.vertex_count);
-        rawMeshletTriangles.resize(last.triangle_offset + last.triangle_count * 3);
-        rawMeshlets.resize(meshletCount);
-
-        const uint32_t baseMeshletVertex = static_cast<uint32_t>(build.meshletVertices.size());
-        build.meshletVertices.reserve(build.meshletVertices.size() + localMeshletVertices.size());
-        for (uint32_t localIdx : localMeshletVertices) {
-            build.meshletVertices.push_back(baseVertex + localIdx);
-        }
+        const meshopt_Meshlet& last = build.scratchMeshlets[meshletCount - 1];
+        const size_t totalLocalVerts = last.vertex_offset + last.vertex_count;
+        const size_t totalLocalTris = (last.triangle_offset + last.triangle_count * 3) / 3;
 
         build.meshlets.reserve(build.meshlets.size() + meshletCount);
-        for (const auto& m : rawMeshlets) {
+        build.meshletBounds.reserve(build.meshletBounds.size() + meshletCount);
+        build.meshletVertices.reserve(build.meshletVertices.size() + totalLocalVerts);
+        build.packedTriangles.reserve(build.packedTriangles.size() + totalLocalTris);
+
+        for (size_t i = 0; i < meshletCount; ++i) {
+            const meshopt_Meshlet& m = build.scratchMeshlets[i];
+            uint32_t* localVerts = &build.scratchMeshletVertices[m.vertex_offset];
+            uint8_t* localTris = &build.scratchMeshletTriangles[m.triangle_offset];
+
+            meshopt_optimizeMeshlet(localVerts, localTris, m.triangle_count, m.vertex_count);
+
             Meshlet out{};
-            out.vertexOffset = baseMeshletVertex + m.vertex_offset;
+            out.vertexOffset = static_cast<uint32_t>(build.meshletVertices.size());
             out.triangleOffset = static_cast<uint32_t>(build.packedTriangles.size());
             out.vertexCount = m.vertex_count;
             out.triangleCount = m.triangle_count;
             build.meshlets.push_back(out);
 
+            for (uint32_t v = 0; v < m.vertex_count; ++v) {
+                build.meshletVertices.push_back(baseVertex + localVerts[v]);
+            }
+
             const meshopt_Bounds bounds = meshopt_computeMeshletBounds(
-                &localMeshletVertices[m.vertex_offset],
-                &rawMeshletTriangles[m.triangle_offset],
+                localVerts,
+                localTris,
                 m.triangle_count,
                 &primVertices[0].position[0],
                 primVertices.size(),
@@ -516,9 +637,9 @@ namespace Arcueid::Scene {
             build.meshletBounds.push_back(mb);
 
             for (uint32_t t = 0; t < m.triangle_count; ++t) {
-                const uint32_t i0 = rawMeshletTriangles[m.triangle_offset + t * 3 + 0];
-                const uint32_t i1 = rawMeshletTriangles[m.triangle_offset + t * 3 + 1];
-                const uint32_t i2 = rawMeshletTriangles[m.triangle_offset + t * 3 + 2];
+                const uint32_t i0 = localTris[t * 3 + 0];
+                const uint32_t i1 = localTris[t * 3 + 1];
+                const uint32_t i2 = localTris[t * 3 + 2];
                 build.packedTriangles.push_back(i0 | (i1 << 8) | (i2 << 16));
             }
         }
@@ -533,12 +654,16 @@ namespace Arcueid::Scene {
         const std::filesystem::path& filepath,
         const DX12MipmapGenerator& mipGen) {
 
+        assert(device != nullptr && queue != nullptr && descriptorManager != nullptr);
+        Shutdown();
+
         fastgltf::Asset asset = ParseGLTFAsset(filepath);
         BuildData build;
 
-        const uint32_t defaultSampler = LoadSamplers(asset, descriptorManager, m_samplerIndices);
+        std::vector<uint32_t> samplerIndices;
+        const uint32_t defaultSampler = LoadSamplers(asset, descriptorManager, samplerIndices);
         LoadTextures(asset, filepath.parent_path(), device, queue, descriptorManager, m_textures, mipGen);
-        BuildMaterials(asset, m_textures, m_samplerIndices, defaultSampler, build.materials);
+        BuildMaterials(asset, m_textures, samplerIndices, defaultSampler, build.materials);
 
         constexpr float kMaxF = std::numeric_limits<float>::max();
         MeshBoundsTable meshes{
@@ -568,6 +693,7 @@ namespace Arcueid::Scene {
         CollectSceneInstances(asset, meshes, instances, m_drawItems, m_boundsMin, m_boundsMax);
 
         if (build.meshlets.empty() || instances.empty()) {
+            Shutdown();
             throw std::runtime_error("glTF asset contains no renderable triangle meshes: " + filepath.string());
         }
 
@@ -588,8 +714,15 @@ namespace Arcueid::Scene {
         std::span<const Vertex> vertices,
         std::span<const uint32_t> indices) {
 
+        assert(device != nullptr && queue != nullptr && descriptorManager != nullptr);
+        Shutdown();
+
+        if (vertices.empty() || indices.size() < 3) {
+            throw std::runtime_error("Cannot initialize Model from empty geometry.");
+        }
+
         BuildData build;
-        const uint32_t defaultSampler = descriptorManager->CreateSampler(MakeDefaultSamplerDesc());
+        const uint32_t defaultSampler = descriptorManager->GetOrCreateSampler(MakeDefaultSamplerDesc());
         MaterialData defaultMat{};
         defaultMat.albedoSamplerIndex = defaultSampler;
         defaultMat.normalSamplerIndex = defaultSampler;
@@ -597,6 +730,9 @@ namespace Arcueid::Scene {
         build.materials.push_back(defaultMat);
 
         const SubMesh sub = AppendPrimitiveMeshlets(build, vertices, indices, 0);
+        if (sub.meshletCount == 0) {
+            throw std::runtime_error("Geometry produced zero meshlets.");
+        }
 
         InstanceData identity{};
         XMStoreFloat4x4(&identity.world, XMMatrixIdentity());
