@@ -25,18 +25,18 @@ float DistributionGGX(float NdotH, float roughness) {
     return a2 / (PI * denom * denom + 1e-7);
 }
 
-float GeometrySchlickGGX(float NdotX, float roughness) {
-    float r = roughness + 1.0;
-    float k = (r * r) / 8.0;
-    return NdotX / (NdotX * (1.0 - k) + k + 1e-7);
-}
-
-float GeometrySmith(float NdotV, float NdotL, float roughness) {
-    return GeometrySchlickGGX(NdotV, roughness) * GeometrySchlickGGX(NdotL, roughness);
+float VisibilitySmithGGXCorrelated(float NdotV, float NdotL, float roughness) {
+    float a = roughness * roughness;
+    float a2 = a * a;
+    float lambdaV = NdotL * sqrt(NdotV * NdotV * (1.0 - a2) + a2);
+    float lambdaL = NdotV * sqrt(NdotL * NdotL * (1.0 - a2) + a2);
+    return 0.5 / (lambdaV + lambdaL + 1e-5);
 }
 
 float3 FresnelSchlick(float cosTheta, float3 F0) {
-    return F0 + (1.0 - F0) * pow(saturate(1.0 - cosTheta), 5.0);
+    float x = saturate(1.0 - cosTheta);
+    float x2 = x * x;
+    return F0 + (1.0 - F0) * (x2 * x2 * x);
 }
 
 float3 EvaluateDirectionalPBR(
@@ -56,11 +56,11 @@ float3 EvaluateDirectionalPBR(
     float HdotV = max(dot(H, V), 0.0);
 
     float3 F0 = lerp(float3(0.04, 0.04, 0.04), albedo, metallic);
-    float3 F  = FresnelSchlick(HdotV, F0);
-    float  D  = DistributionGGX(NdotH, roughness);
-    float  G  = GeometrySmith(NdotV, NdotL, roughness);
+    float3 F   = FresnelSchlick(HdotV, F0);
+    float  D   = DistributionGGX(NdotH, roughness);
+    float  Vis = VisibilitySmithGGXCorrelated(NdotV, NdotL, roughness);
 
-    float3 specular = (D * G * F) / (4.0 * NdotV * NdotL + 1e-4);
+    float3 specular = D * Vis * F;
     float3 kD = (1.0 - F) * (1.0 - metallic);
     float3 diffuse = kD * albedo / PI;
 

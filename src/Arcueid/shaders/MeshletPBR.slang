@@ -78,12 +78,9 @@ float ApplyGeometricSpecularAA(float3 worldNormal, float roughness) {
     return sqrt(clamp(roughness * roughness + kernelRoughness2, 0.0016, 1.0));
 }
 
-bool IsVisible(MeshletBounds b, float4x4 world) {
+bool IsVisible(MeshletBounds b, float4x4 world, float maxScale, bool doubleSided) {
     float3 centerWS = mul(world, float4(b.center, 1.0)).xyz;
-    float sx = length(float3(world[0][0], world[1][0], world[2][0]));
-    float sy = length(float3(world[0][1], world[1][1], world[2][1]));
-    float sz = length(float3(world[0][2], world[1][2], world[2][2]));
-    float radiusWS = b.radius * max(sx, max(sy, sz));
+    float radiusWS = b.radius * maxScale;
 
     [unroll]
     for (uint i = 0; i < 6; ++i) {
@@ -92,19 +89,21 @@ bool IsVisible(MeshletBounds b, float4x4 world) {
         }
     }
 
-    int4 unpacked = int4(
-        int(b.packedCone << 24) >> 24,
-        int(b.packedCone << 16) >> 24,
-        int(b.packedCone << 8)  >> 24,
-        int(b.packedCone)       >> 24
-    );
-    float4 cone = float4(unpacked) / 127.0;
-    if (cone.w < 0.99) {
-        float3 apexWS = mul(world, float4(b.coneApex, 1.0)).xyz;
-        float3 axisWS = normalize(mul((float3x3)world, cone.xyz));
-        float3 viewDir = normalize(apexWS - gFrame.cameraPos.xyz);
-        if (dot(viewDir, axisWS) >= cone.w) {
-            return false;
+    if (!doubleSided) {
+        int4 unpacked = int4(
+            int(b.packedCone << 24) >> 24,
+            int(b.packedCone << 16) >> 24,
+            int(b.packedCone << 8)  >> 24,
+            int(b.packedCone)       >> 24
+        );
+        float4 cone = float4(unpacked) / 127.0;
+        if (cone.w < 0.99) {
+            float3 apexWS = mul(world, float4(b.coneApex, 1.0)).xyz;
+            float3 axisWS = normalize(mul((float3x3)world, cone.xyz));
+            float3 viewDir = normalize(apexWS - gFrame.cameraPos.xyz);
+            if (dot(viewDir, axisWS) >= cone.w) {
+                return false;
+            }
         }
     }
 
@@ -112,15 +111,25 @@ bool IsVisible(MeshletBounds b, float4x4 world) {
 }
 
 [shader("amplification")]
+[WaveSize(32)]
 [numthreads(32, 1, 1)]
 void asMain(uint gtid : SV_GroupThreadID, uint gid : SV_GroupID) {
+    StructuredBuffer<InstanceData> instances = ResourceDescriptorHeap[gDraw.instanceBufferIndex];
+    StructuredBuffer<MaterialData> materials = ResourceDescriptorHeap[gDraw.materialBufferIndex];
+
+    float4x4 world = instances[gDraw.instanceIndex].world;
+    float sx = length(float3(world[0][0], world[1][0], world[2][0]));
+    float sy = length(float3(world[0][1], world[1][1], world[2][1]));
+    float sz = length(float3(world[0][2], world[1][2], world[2][2]));
+    float maxScale = max(sx, max(sy, sz));
+    bool doubleSided = (materials[gDraw.materialIndex].flags & 1u) != 0;
+
     uint localMeshlet = gid * 32 + gtid;
     bool visible = false;
 
     if (localMeshlet < gDraw.meshletCount) {
         StructuredBuffer<MeshletBounds> boundsBuf = ResourceDescriptorHeap[gDraw.meshletBoundsIndex];
-        StructuredBuffer<InstanceData> instances = ResourceDescriptorHeap[gDraw.instanceBufferIndex];
-        visible = IsVisible(boundsBuf[gDraw.meshletOffset + localMeshlet], instances[gDraw.instanceIndex].world);
+        visible = IsVisible(boundsBuf[gDraw.meshletOffset + localMeshlet], world, maxScale, doubleSided);
     }
 
     if (visible) {
@@ -206,15 +215,17 @@ float4 psMain(MSOutput input, bool isFrontFace : SV_IsFrontFace) : SV_Target {
         discard;
     }
 
-    float3 N = normalize(input.worldNormal);
+    float3 geomN = normalize(input.worldNormal);
     if (!isFrontFace) {
-        N = -N;
+        geomN = -geomN;
     }
+
+    float3 N = geomN;
     if (mat.normalTexIndex != 0xFFFFFFFFu) {
         Texture2D normalTex = ResourceDescriptorHeap[mat.normalTexIndex];
         SamplerState samp = SamplerDescriptorHeap[mat.normalSamplerIndex];
         float3 mapN = normalTex.Sample(samp, input.uv).xyz * 2.0 - 1.0;
-        N = PerturbNormal(N, input.worldPos, input.uv, mapN);
+        N = PerturbNormal(geomN, input.worldPos, input.uv, mapN);
     }
 
     float roughness = mat.roughnessFactor;
@@ -227,7 +238,7 @@ float4 psMain(MSOutput input, bool isFrontFace : SV_IsFrontFace) : SV_Target {
         metallic *= mr.b;
     }
     roughness = clamp(roughness, 0.04, 1.0);
-    roughness = ApplyGeometricSpecularAA(N, roughness);
+    roughness = ApplyGeometricSpecularAA(geomN, roughness);
 
     if (gDraw.debugMeshlets != 0) {
         float3 Ldbg = normalize(float3(0.4, 0.9, -0.3));
