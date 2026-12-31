@@ -26,20 +26,16 @@ namespace Arcueid::RHI::DX12 {
         DX12SwapChain(const DX12SwapChain&) = delete;
         DX12SwapChain& operator=(const DX12SwapChain&) = delete;
 
-        void Initialize(
-            DX12Device* device,
-            DX12CommandQueue* directQueue,
-            DX12DescriptorManager* descriptorManager,
-            void* nativeWindowHandle,
-            uint32_t width,
-            uint32_t height
-        );
+        void Initialize(DX12Device* device, DX12CommandQueue* directQueue, DX12DescriptorManager* descriptorManager,
+                        void* nativeWindowHandle, uint32_t width, uint32_t height);
         void Shutdown() noexcept;
 
         void Resize(uint32_t width, uint32_t height);
         void Present(bool vsync = true);
 
-        [[nodiscard]] ID3D12Resource* GetCurrentBackBuffer() const noexcept { return m_backBuffers[m_currentBackBufferIndex].Get(); }
+        [[nodiscard]] ID3D12Resource* GetCurrentBackBuffer() const noexcept {
+            return m_backBuffers[m_currentBackBufferIndex].Get();
+        }
         [[nodiscard]] DescriptorHandle GetCurrentRTV() const noexcept { return m_rtvHandles[m_currentBackBufferIndex]; }
         [[nodiscard]] uint32_t GetCurrentBackBufferIndex() const noexcept { return m_currentBackBufferIndex; }
         [[nodiscard]] uint32_t GetWidth() const noexcept { return m_width; }
@@ -49,18 +45,18 @@ namespace Arcueid::RHI::DX12 {
         void CreateRenderTargetViews();
         void ReleaseBackBuffers() noexcept;
 
-        DX12Device* m_device{ nullptr };
-        DX12CommandQueue* m_directQueue{ nullptr };
-        DX12DescriptorManager* m_descriptorManager{ nullptr };
+        DX12Device* m_device{nullptr};
+        DX12CommandQueue* m_directQueue{nullptr};
+        DX12DescriptorManager* m_descriptorManager{nullptr};
 
         ComPtr<IDXGISwapChain4> m_swapChain;
         std::array<ComPtr<ID3D12Resource>, BUFFER_COUNT> m_backBuffers;
         std::array<DescriptorHandle, BUFFER_COUNT> m_rtvHandles;
 
-        uint32_t m_width{ 0 };
-        uint32_t m_height{ 0 };
-        uint32_t m_currentBackBufferIndex{ 0 };
-        bool m_tearingSupported{ false };
+        uint32_t m_width{0};
+        uint32_t m_height{0};
+        uint32_t m_currentBackBufferIndex{0};
+        bool m_tearingSupported{false};
     };
 
-}
+} // namespace Arcueid::RHI::DX12

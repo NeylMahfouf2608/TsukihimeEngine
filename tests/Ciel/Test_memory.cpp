@@ -4,8 +4,7 @@
 
 using namespace Core::Memory;
 
-TEST_CASE("LinearAllocator distribue correctement la memoire pre-allouee", "[Memory]")
-{
+TEST_CASE("LinearAllocator distribue correctement la memoire pre-allouee", "[Memory]") {
     RootAllocator root(1024);
 
     LinearAllocator allocator(root.GetTotalSize(), root.GetStartPointer());

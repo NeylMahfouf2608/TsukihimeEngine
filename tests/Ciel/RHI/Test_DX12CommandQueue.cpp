@@ -49,7 +49,7 @@ TEST_CASE("DX12CommandQueue handles fences and synchronization", "[RHI][DX12]") 
 
         constexpr int kThreadCount = 8;
         std::latch ready(kThreadCount);
-        std::atomic<int> wokenCount{ 0 };
+        std::atomic<int> wokenCount{0};
 
         {
             std::vector<std::jthread> workers;
@@ -60,7 +60,7 @@ TEST_CASE("DX12CommandQueue handles fences and synchronization", "[RHI][DX12]") 
                     ready.count_down();
                     directQueue.WaitForFenceValue(targetFence);
                     wokenCount.fetch_add(1, std::memory_order_relaxed);
-                    });
+                });
             }
 
             ready.wait();
@@ -83,7 +83,7 @@ TEST_CASE("DX12CommandQueue handles fences and synchronization", "[RHI][DX12]") 
         constexpr int kThreadCount = 8;
         constexpr int kIterationsPerThread = 100;
         std::latch start(kThreadCount);
-        std::atomic<bool> monotonicOk{ true };
+        std::atomic<bool> monotonicOk{true};
 
         {
             std::vector<std::jthread> workers;
@@ -110,7 +110,7 @@ TEST_CASE("DX12CommandQueue handles fences and synchronization", "[RHI][DX12]") 
                         }
                         lastObservedCompleted = completed;
                     }
-                    });
+                });
             }
         }
 

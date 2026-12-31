@@ -21,12 +21,18 @@ namespace Arcueid::Scene {
         float right = 0.0f;
         float up = 0.0f;
 
-        if (window.IsKeyDown(GLFW_KEY_W)) forward += 1.0f;
-        if (window.IsKeyDown(GLFW_KEY_S)) forward -= 1.0f;
-        if (window.IsKeyDown(GLFW_KEY_D)) right += 1.0f;
-        if (window.IsKeyDown(GLFW_KEY_A)) right -= 1.0f;
-        if (window.IsKeyDown(GLFW_KEY_SPACE)) up += 1.0f;
-        if (window.IsKeyDown(GLFW_KEY_LEFT_CONTROL)) up -= 1.0f;
+        if (window.IsKeyDown(GLFW_KEY_W))
+            forward += 1.0f;
+        if (window.IsKeyDown(GLFW_KEY_S))
+            forward -= 1.0f;
+        if (window.IsKeyDown(GLFW_KEY_D))
+            right += 1.0f;
+        if (window.IsKeyDown(GLFW_KEY_A))
+            right -= 1.0f;
+        if (window.IsKeyDown(GLFW_KEY_SPACE))
+            up += 1.0f;
+        if (window.IsKeyDown(GLFW_KEY_LEFT_CONTROL))
+            up -= 1.0f;
 
         if (forward != 0.0f || right != 0.0f || up != 0.0f) {
             float speed = moveSpeed;
@@ -38,4 +44,4 @@ namespace Arcueid::Scene {
         }
     }
 
-}
+} // namespace Arcueid::Scene

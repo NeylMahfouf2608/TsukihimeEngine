@@ -56,9 +56,9 @@ namespace Arcueid::RHI::DX12 {
 
     void DX12Device::SelectAdapter() {
         ComPtr<IDXGIAdapter4> candidate;
-        for (UINT i = 0;
-            m_factory->EnumAdapterByGpuPreference(i, DXGI_GPU_PREFERENCE_HIGH_PERFORMANCE, IID_PPV_ARGS(&candidate)) != DXGI_ERROR_NOT_FOUND;
-            ++i) {
+        for (UINT i = 0; m_factory->EnumAdapterByGpuPreference(i, DXGI_GPU_PREFERENCE_HIGH_PERFORMANCE,
+                                                               IID_PPV_ARGS(&candidate)) != DXGI_ERROR_NOT_FOUND;
+             ++i) {
             DXGI_ADAPTER_DESC3 desc{};
             candidate->GetDesc3(&desc);
 
@@ -67,7 +67,8 @@ namespace Arcueid::RHI::DX12 {
                 continue;
             }
 
-            if (SUCCEEDED(D3D12CreateDevice(candidate.Get(), D3D_FEATURE_LEVEL_12_1, __uuidof(ID3D12Device10), nullptr))) {
+            if (SUCCEEDED(
+                    D3D12CreateDevice(candidate.Get(), D3D_FEATURE_LEVEL_12_1, __uuidof(ID3D12Device10), nullptr))) {
                 m_adapter = candidate;
                 m_adapterName = desc.Description;
                 return;
@@ -88,7 +89,7 @@ namespace Arcueid::RHI::DX12 {
     }
 
     void DX12Device::VerifyFeatures() const {
-        D3D12_FEATURE_DATA_SHADER_MODEL shaderModel{ D3D_SHADER_MODEL_6_6 };
+        D3D12_FEATURE_DATA_SHADER_MODEL shaderModel{D3D_SHADER_MODEL_6_6};
         if (FAILED(m_device->CheckFeatureSupport(D3D12_FEATURE_SHADER_MODEL, &shaderModel, sizeof(shaderModel))) ||
             shaderModel.HighestShaderModel < D3D_SHADER_MODEL_6_6) {
             throw std::runtime_error("GPU does not support Shader Model 6.6 (required for bindless).");

@@ -14,12 +14,8 @@
 using namespace Arcueid::RHI::DX12;
 
 namespace {
-    void ReadbackTextureMipPixel0(
-        ID3D12Device10* device,
-        DX12CommandQueue* queue,
-        DX12Texture& texture,
-        uint32_t mipIndex,
-        uint8_t outRGBA[4]) {
+    void ReadbackTextureMipPixel0(ID3D12Device10* device, DX12CommandQueue* queue, DX12Texture& texture,
+                                  uint32_t mipIndex, uint8_t outRGBA[4]) {
 
         const D3D12_RESOURCE_DESC texDesc = texture.GetResource()->GetDesc();
         D3D12_PLACED_SUBRESOURCE_FOOTPRINT footprint{};
@@ -33,10 +29,7 @@ namespace {
         }
 
         DX12Buffer readback;
-        readback.Initialize(device, nullptr, {
-            .usage = BufferUsage::Readback,
-            .sizeInBytes = totalBytes
-            });
+        readback.Initialize(device, nullptr, {.usage = BufferUsage::Readback, .sizeInBytes = totalBytes});
 
         DX12CommandContext ctx;
         ctx.Initialize(device, queue);
@@ -51,7 +44,7 @@ namespace {
         toCopySrc.LayoutBefore = D3D12_BARRIER_LAYOUT_SHADER_RESOURCE;
         toCopySrc.LayoutAfter = D3D12_BARRIER_LAYOUT_COPY_SOURCE;
         toCopySrc.pResource = texture.GetResource();
-        toCopySrc.Subresources = { mipIndex, 1, 0, 1, 0, 1 };
+        toCopySrc.Subresources = {mipIndex, 1, 0, 1, 0, 1};
 
         D3D12_BARRIER_GROUP group{};
         group.Type = D3D12_BARRIER_TYPE_TEXTURE;
@@ -80,7 +73,7 @@ namespace {
         }
         ctx.Shutdown();
     }
-}
+} // namespace
 
 TEST_CASE("DX12Texture::CalculateMipLevels computes exact mip counts", "[RHI][DX12]") {
     REQUIRE(DX12Texture::CalculateMipLevels(1, 1) == 1);
@@ -98,19 +91,19 @@ TEST_CASE("DX12Texture lifecycle, move semantics, and GPU mipmap generation", "[
     REQUIRE_NOTHROW(queue.Initialize(device.GetD3D12Device(), D3D12_COMMAND_LIST_TYPE_DIRECT));
 
     DX12DescriptorManager descriptors;
-    REQUIRE_NOTHROW(descriptors.Initialize(device.GetD3D12Device(), { .maxResources = 128, .maxSamplers = 16, .maxRTVs = 8, .maxDSVs = 8 }));
+    REQUIRE_NOTHROW(descriptors.Initialize(device.GetD3D12Device(),
+                                           {.maxResources = 128, .maxSamplers = 16, .maxRTVs = 8, .maxDSVs = 8}));
 
     SECTION("Depth texture creates and releases DSV cleanly") {
         {
             DX12Texture depth;
-            REQUIRE_NOTHROW(depth.Initialize(device.GetD3D12Device(), &descriptors, {
-                .width = 128,
-                .height = 128,
-                .format = DXGI_FORMAT_D32_FLOAT,
-                .flags = D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL,
-                .initialLayout = D3D12_BARRIER_LAYOUT_DEPTH_STENCIL_WRITE,
-                .createDSV = true
-                }));
+            REQUIRE_NOTHROW(depth.Initialize(device.GetD3D12Device(), &descriptors,
+                                             {.width = 128,
+                                              .height = 128,
+                                              .format = DXGI_FORMAT_D32_FLOAT,
+                                              .flags = D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL,
+                                              .initialLayout = D3D12_BARRIER_LAYOUT_DEPTH_STENCIL_WRITE,
+                                              .createDSV = true}));
             REQUIRE(depth.GetDSV().IsValid());
             REQUIRE(descriptors.GetAllocatedCount(D3D12_DESCRIPTOR_HEAP_TYPE_DSV) == 1);
         }
@@ -120,9 +113,7 @@ TEST_CASE("DX12Texture lifecycle, move semantics, and GPU mipmap generation", "[
     SECTION("Move constructor and move assignment transfer ownership without leaking descriptors") {
         {
             DX12Texture texA;
-            texA.Initialize(device.GetD3D12Device(), &descriptors, {
-                .width = 32, .height = 32, .createSRV = true
-                });
+            texA.Initialize(device.GetD3D12Device(), &descriptors, {.width = 32, .height = 32, .createSRV = true});
             const uint32_t originalSRV = texA.GetSRVIndex();
             REQUIRE(descriptors.GetAllocatedCount(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV) == 1);
 
@@ -132,9 +123,7 @@ TEST_CASE("DX12Texture lifecycle, move semantics, and GPU mipmap generation", "[
             REQUIRE(descriptors.GetAllocatedCount(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV) == 1);
 
             DX12Texture texC;
-            texC.Initialize(device.GetD3D12Device(), &descriptors, {
-                .width = 16, .height = 16, .createSRV = true
-                });
+            texC.Initialize(device.GetD3D12Device(), &descriptors, {.width = 16, .height = 16, .createSRV = true});
             REQUIRE(descriptors.GetAllocatedCount(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV) == 2);
 
             texC = std::move(texB);
@@ -161,16 +150,15 @@ TEST_CASE("DX12Texture lifecycle, move semantics, and GPU mipmap generation", "[
             pixels[i * 4 + 3] = 255;
         }
 
-        for (DXGI_FORMAT fmt : { DXGI_FORMAT_R8G8B8A8_UNORM, DXGI_FORMAT_R8G8B8A8_UNORM_SRGB }) {
+        for (DXGI_FORMAT fmt : {DXGI_FORMAT_R8G8B8A8_UNORM, DXGI_FORMAT_R8G8B8A8_UNORM_SRGB}) {
             DX12Texture tex;
-            tex.Initialize(device.GetD3D12Device(), &descriptors, {
-                .width = kSize,
-                .height = kSize,
-                .mipLevels = 0,
-                .format = fmt,
-                .flags = D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS,
-                .createSRV = true
-                });
+            tex.Initialize(device.GetD3D12Device(), &descriptors,
+                           {.width = kSize,
+                            .height = kSize,
+                            .mipLevels = 0,
+                            .format = fmt,
+                            .flags = D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS,
+                            .createSRV = true});
             REQUIRE(tex.GetMipLevels() == 5);
 
             const uint32_t srvCountBefore = descriptors.GetAllocatedCount(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);

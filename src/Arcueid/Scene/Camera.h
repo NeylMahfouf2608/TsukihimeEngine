@@ -31,19 +31,19 @@ namespace Arcueid::Scene {
         void UpdateViewMatrix() const noexcept;
         void UpdateProjectionMatrix() const noexcept;
 
-        DirectX::XMFLOAT3 m_position{ 0.0f, 0.0f, -3.0f };
-        float m_yaw{ 0.0f };
-        float m_pitch{ 0.0f };
+        DirectX::XMFLOAT3 m_position{0.0f, 0.0f, -3.0f};
+        float m_yaw{0.0f};
+        float m_pitch{0.0f};
 
-        float m_fovY{ DirectX::XMConvertToRadians(60.0f) };
-        float m_aspectRatio{ 16.0f / 9.0f };
-        float m_nearZ{ 0.1f };
-        float m_farZ{ 100.0f };
+        float m_fovY{DirectX::XMConvertToRadians(60.0f)};
+        float m_aspectRatio{16.0f / 9.0f};
+        float m_nearZ{0.1f};
+        float m_farZ{100.0f};
 
         mutable DirectX::XMFLOAT4X4 m_viewMatrix{};
         mutable DirectX::XMFLOAT4X4 m_projMatrix{};
-        mutable bool m_viewDirty{ true };
-        mutable bool m_projDirty{ true };
+        mutable bool m_viewDirty{true};
+        mutable bool m_projDirty{true};
     };
 
-}
+} // namespace Arcueid::Scene

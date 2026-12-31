@@ -5,16 +5,10 @@
 
 namespace Arcueid::Scene {
 
-
-
     using namespace RHI::DX12;
 
-    void GenerateUVSphere(
-        float radius,
-        uint32_t slices,
-        uint32_t stacks,
-        std::vector<Vertex>& outVertices,
-        std::vector<uint32_t>& outIndices) {
+    void GenerateUVSphere(float radius, uint32_t slices, uint32_t stacks, std::vector<Vertex>& outVertices,
+                          std::vector<uint32_t>& outIndices) {
         outVertices.clear();
         outIndices.clear();
 
@@ -32,11 +26,7 @@ namespace Arcueid::Scene {
                 const float ny = std::cos(phi);
                 const float nz = std::sin(phi) * std::sin(theta);
 
-                outVertices.push_back({
-                    { nx * radius, ny * radius, nz * radius },
-                    { nx, ny, nz},
-                    {u,v}
-                    });
+                outVertices.push_back({{nx * radius, ny * radius, nz * radius}, {nx, ny, nz}, {u, v}});
             }
         }
 
@@ -59,4 +49,4 @@ namespace Arcueid::Scene {
         }
     }
 
-}
+} // namespace Arcueid::Scene

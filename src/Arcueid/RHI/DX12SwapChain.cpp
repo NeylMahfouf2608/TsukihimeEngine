@@ -10,13 +10,9 @@ namespace Arcueid::RHI::DX12 {
         Shutdown();
     }
 
-    void DX12SwapChain::Initialize(
-        DX12Device* device,
-        DX12CommandQueue* directQueue,
-        DX12DescriptorManager* descriptorManager,
-        void* nativeWindowHandle,
-        uint32_t width,
-        uint32_t height) {
+    void DX12SwapChain::Initialize(DX12Device* device, DX12CommandQueue* directQueue,
+                                   DX12DescriptorManager* descriptorManager, void* nativeWindowHandle, uint32_t width,
+                                   uint32_t height) {
         assert(device && directQueue && descriptorManager && nativeWindowHandle);
         m_device = device;
         m_directQueue = directQueue;
@@ -25,7 +21,8 @@ namespace Arcueid::RHI::DX12 {
         m_height = height;
 
         BOOL allowTearing = FALSE;
-        if (SUCCEEDED(m_device->GetFactory()->CheckFeatureSupport(DXGI_FEATURE_PRESENT_ALLOW_TEARING, &allowTearing, sizeof(allowTearing)))) {
+        if (SUCCEEDED(m_device->GetFactory()->CheckFeatureSupport(DXGI_FEATURE_PRESENT_ALLOW_TEARING, &allowTearing,
+                                                                  sizeof(allowTearing)))) {
             m_tearingSupported = (allowTearing == TRUE);
         }
 
@@ -41,8 +38,8 @@ namespace Arcueid::RHI::DX12 {
 
         HWND hwnd = static_cast<HWND>(nativeWindowHandle);
         ComPtr<IDXGISwapChain1> swapChain1;
-        if (FAILED(m_device->GetFactory()->CreateSwapChainForHwnd(
-            m_directQueue->GetD3D12Queue(), hwnd, &desc, nullptr, nullptr, &swapChain1))) {
+        if (FAILED(m_device->GetFactory()->CreateSwapChainForHwnd(m_directQueue->GetD3D12Queue(), hwnd, &desc, nullptr,
+                                                                  nullptr, &swapChain1))) {
             throw std::runtime_error("Failed to create DXGI SwapChain.");
         }
 
@@ -118,7 +115,7 @@ namespace Arcueid::RHI::DX12 {
     void DX12SwapChain::CreateRenderTargetViews() {
         ID3D12Device10* d3dDevice = m_device->GetD3D12Device();
 
-        D3D12_RENDER_TARGET_VIEW_DESC rtvDesc{ };
+        D3D12_RENDER_TARGET_VIEW_DESC rtvDesc{};
         rtvDesc.Format = RTV_FORMAT;
         rtvDesc.ViewDimension = D3D12_RTV_DIMENSION_TEXTURE2D;
 
@@ -136,4 +133,4 @@ namespace Arcueid::RHI::DX12 {
         }
     }
 
-}
+} // namespace Arcueid::RHI::DX12

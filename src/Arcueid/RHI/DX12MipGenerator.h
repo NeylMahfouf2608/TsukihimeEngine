@@ -17,23 +17,18 @@ namespace Arcueid::RHI::DX12 {
         DX12MipmapGenerator(const DX12MipmapGenerator&) = delete;
         DX12MipmapGenerator& operator=(const DX12MipmapGenerator&) = delete;
 
-        void Initialize(
-            ID3D12Device10* device,
-            DX12DescriptorManager* descriptorManager,
-            const DX12ShaderCompiler& shaderCompiler);
+        void Initialize(ID3D12Device10* device, DX12DescriptorManager* descriptorManager,
+                        const DX12ShaderCompiler& shaderCompiler);
 
         void Shutdown() noexcept;
 
-        void Generate(
-            ID3D12Device10* device,
-            DX12CommandQueue* queue,
-            DX12DescriptorManager* descriptorManager,
-            DX12Texture& texture) const;
+        void Generate(ID3D12Device10* device, DX12CommandQueue* queue, DX12DescriptorManager* descriptorManager,
+                      DX12Texture& texture) const;
 
     private:
-        DX12DescriptorManager* m_descManager{ nullptr };
+        DX12DescriptorManager* m_descManager{nullptr};
         Microsoft::WRL::ComPtr<ID3D12RootSignature> m_rootSignature;
         Microsoft::WRL::ComPtr<ID3D12PipelineState> m_pso;
-        uint32_t m_linearClampSampler{ 0xFFFFFFFFu };
+        uint32_t m_linearClampSampler{0xFFFFFFFFu};
     };
-}
+} // namespace Arcueid::RHI::DX12

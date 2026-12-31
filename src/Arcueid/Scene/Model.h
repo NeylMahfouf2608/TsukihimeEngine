@@ -14,9 +14,9 @@ struct meshopt_Meshlet;
 namespace Arcueid::Scene {
 
     struct SubMesh {
-        uint32_t meshletOffset{ 0 };
-        uint32_t meshletCount{ 0 };
-        uint32_t materialIndex{ 0 };
+        uint32_t meshletOffset{0};
+        uint32_t meshletCount{0};
+        uint32_t materialIndex{0};
     };
 
     struct InstanceData {
@@ -24,10 +24,10 @@ namespace Arcueid::Scene {
     };
 
     struct DrawItem {
-        uint32_t meshletOffset{ 0 };
-        uint32_t meshletCount{ 0 };
-        uint32_t instanceIndex{ 0 };
-        uint32_t materialIndex{ 0 };
+        uint32_t meshletOffset{0};
+        uint32_t meshletCount{0};
+        uint32_t instanceIndex{0};
+        uint32_t materialIndex{0};
     };
 
     class Model {
@@ -40,21 +40,13 @@ namespace Arcueid::Scene {
 
         void Shutdown() noexcept;
 
-        void LoadFromGLTF(
-            ID3D12Device10* device,
-            RHI::DX12::DX12CommandQueue* queue,
-            RHI::DX12::DX12DescriptorManager* descriptorManager,
-            const std::filesystem::path& filepath,
-            const RHI::DX12::DX12MipmapGenerator& mipGen
-        );
+        void LoadFromGLTF(ID3D12Device10* device, RHI::DX12::DX12CommandQueue* queue,
+                          RHI::DX12::DX12DescriptorManager* descriptorManager, const std::filesystem::path& filepath,
+                          const RHI::DX12::DX12MipmapGenerator& mipGen);
 
-        void InitializeFromGeometry(
-            ID3D12Device10* device,
-            RHI::DX12::DX12CommandQueue* queue,
-            RHI::DX12::DX12DescriptorManager* descriptorManager,
-            std::span<const Vertex> vertices,
-            std::span<const uint32_t> indices
-        );
+        void InitializeFromGeometry(ID3D12Device10* device, RHI::DX12::DX12CommandQueue* queue,
+                                    RHI::DX12::DX12DescriptorManager* descriptorManager,
+                                    std::span<const Vertex> vertices, std::span<const uint32_t> indices);
 
         [[nodiscard]] const std::vector<DrawItem>& GetDrawItems() const noexcept { return m_drawItems; }
         [[nodiscard]] uint32_t GetTotalMeshletCount() const noexcept { return m_totalMeshletCount; }
@@ -62,7 +54,9 @@ namespace Arcueid::Scene {
         [[nodiscard]] uint32_t GetVertexBufferSRV() const noexcept { return m_vertexBuffer.GetSRVIndex(); }
         [[nodiscard]] uint32_t GetMeshletBufferSRV() const noexcept { return m_meshletBuffer.GetSRVIndex(); }
         [[nodiscard]] uint32_t GetMeshletVerticesSRV() const noexcept { return m_meshletVerticesBuffer.GetSRVIndex(); }
-        [[nodiscard]] uint32_t GetMeshletTrianglesSRV() const noexcept { return m_meshletTrianglesBuffer.GetSRVIndex(); }
+        [[nodiscard]] uint32_t GetMeshletTrianglesSRV() const noexcept {
+            return m_meshletTrianglesBuffer.GetSRVIndex();
+        }
         [[nodiscard]] uint32_t GetMeshletBoundsSRV() const noexcept { return m_meshletBoundsBuffer.GetSRVIndex(); }
         [[nodiscard]] uint32_t GetInstanceBufferSRV() const noexcept { return m_instanceBuffer.GetSRVIndex(); }
         [[nodiscard]] uint32_t GetMaterialBufferSRV() const noexcept { return m_materialBuffer.GetSRVIndex(); }
@@ -85,20 +79,12 @@ namespace Arcueid::Scene {
             std::vector<uint8_t> scratchMeshletTriangles;
         };
 
-        static SubMesh AppendPrimitiveMeshlets(
-            BuildData& build,
-            std::span<const Vertex> primVertices,
-            std::span<const uint32_t> primIndices,
-            uint32_t materialIndex
-        );
+        static SubMesh AppendPrimitiveMeshlets(BuildData& build, std::span<const Vertex> primVertices,
+                                               std::span<const uint32_t> primIndices, uint32_t materialIndex);
 
-        void UploadBuffers(
-            ID3D12Device10* device,
-            RHI::DX12::DX12CommandQueue* queue,
-            RHI::DX12::DX12DescriptorManager* descriptorManager,
-            const BuildData& build,
-            const std::vector<InstanceData>& instances
-        );
+        void UploadBuffers(ID3D12Device10* device, RHI::DX12::DX12CommandQueue* queue,
+                           RHI::DX12::DX12DescriptorManager* descriptorManager, const BuildData& build,
+                           const std::vector<InstanceData>& instances);
 
         RHI::DX12::DX12Buffer m_vertexBuffer;
         RHI::DX12::DX12Buffer m_meshletBuffer;
@@ -110,10 +96,10 @@ namespace Arcueid::Scene {
 
         std::vector<RHI::DX12::DX12Texture> m_textures;
         std::vector<DrawItem> m_drawItems;
-        uint32_t m_totalMeshletCount{ 0 };
+        uint32_t m_totalMeshletCount{0};
 
-        DirectX::XMFLOAT3 m_boundsMin{ 0.0f, 0.0f, 0.0f };
-        DirectX::XMFLOAT3 m_boundsMax{ 0.0f, 0.0f, 0.0f };
+        DirectX::XMFLOAT3 m_boundsMin{0.0f, 0.0f, 0.0f};
+        DirectX::XMFLOAT3 m_boundsMax{0.0f, 0.0f, 0.0f};
     };
 
-}
+} // namespace Arcueid::Scene

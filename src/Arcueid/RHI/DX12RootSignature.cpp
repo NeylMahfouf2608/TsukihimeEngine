@@ -35,24 +35,20 @@ namespace Arcueid::RHI::DX12 {
         desc.Desc_1_1.pParameters = params.data();
         desc.Desc_1_1.NumStaticSamplers = 0;
         desc.Desc_1_1.pStaticSamplers = nullptr;
-        desc.Desc_1_1.Flags =
-            D3D12_ROOT_SIGNATURE_FLAG_CBV_SRV_UAV_HEAP_DIRECTLY_INDEXED |
-            D3D12_ROOT_SIGNATURE_FLAG_SAMPLER_HEAP_DIRECTLY_INDEXED;
+        desc.Desc_1_1.Flags = D3D12_ROOT_SIGNATURE_FLAG_CBV_SRV_UAV_HEAP_DIRECTLY_INDEXED |
+                              D3D12_ROOT_SIGNATURE_FLAG_SAMPLER_HEAP_DIRECTLY_INDEXED;
 
         ComPtr<ID3DBlob> serializedBlob;
         ComPtr<ID3DBlob> errorBlob;
         if (FAILED(D3D12SerializeVersionedRootSignature(&desc, &serializedBlob, &errorBlob))) {
-            std::string errorMsg = errorBlob
-                ? std::string(static_cast<const char*>(errorBlob->GetBufferPointer()), errorBlob->GetBufferSize())
-                : "Failed to serialize bindless RootSignature.";
+            std::string errorMsg = errorBlob ? std::string(static_cast<const char*>(errorBlob->GetBufferPointer()),
+                                                           errorBlob->GetBufferSize())
+                                             : "Failed to serialize bindless RootSignature.";
             throw std::runtime_error(errorMsg);
         }
 
-        if (FAILED(device->CreateRootSignature(
-            0,
-            serializedBlob->GetBufferPointer(),
-            serializedBlob->GetBufferSize(),
-            IID_PPV_ARGS(&m_rootSignature)))) {
+        if (FAILED(device->CreateRootSignature(0, serializedBlob->GetBufferPointer(), serializedBlob->GetBufferSize(),
+                                               IID_PPV_ARGS(&m_rootSignature)))) {
             throw std::runtime_error("Failed to create D3D12 bindless RootSignature.");
         }
     }
@@ -61,4 +57,4 @@ namespace Arcueid::RHI::DX12 {
         m_rootSignature.Reset();
     }
 
-}
+} // namespace Arcueid::RHI::DX12

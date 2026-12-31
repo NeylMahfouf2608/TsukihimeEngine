@@ -9,7 +9,8 @@ namespace Arcueid::RHI::DX12 {
         Shutdown();
     }
 
-    void DX12CommandContext::Initialize(ID3D12Device10* device, DX12CommandQueue* targetQueue, D3D12_COMMAND_LIST_TYPE type) {
+    void DX12CommandContext::Initialize(ID3D12Device10* device, DX12CommandQueue* targetQueue,
+                                        D3D12_COMMAND_LIST_TYPE type) {
         assert(device != nullptr && targetQueue != nullptr);
         m_targetQueue = targetQueue;
         m_type = type;
@@ -70,4 +71,4 @@ namespace Arcueid::RHI::DX12 {
         return m_targetQueue->ExecuteCommandList(m_commandList.Get());
     }
 
-}
+} // namespace Arcueid::RHI::DX12

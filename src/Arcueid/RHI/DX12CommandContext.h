@@ -21,7 +21,8 @@ namespace Arcueid::RHI::DX12 {
         DX12CommandContext(const DX12CommandContext&) = delete;
         DX12CommandContext& operator=(const DX12CommandContext&) = delete;
 
-        void Initialize(ID3D12Device10* device, DX12CommandQueue* targetQueue, D3D12_COMMAND_LIST_TYPE type = D3D12_COMMAND_LIST_TYPE_DIRECT);
+        void Initialize(ID3D12Device10* device, DX12CommandQueue* targetQueue,
+                        D3D12_COMMAND_LIST_TYPE type = D3D12_COMMAND_LIST_TYPE_DIRECT);
         void Shutdown() noexcept;
 
         void Begin(uint32_t frameIndex);
@@ -34,10 +35,10 @@ namespace Arcueid::RHI::DX12 {
         std::array<ComPtr<ID3D12CommandAllocator>, FRAME_BUFFER_COUNT> m_allocators;
         ComPtr<ID3D12GraphicsCommandList7> m_commandList;
 
-        DX12CommandQueue* m_targetQueue{ nullptr };
-        D3D12_COMMAND_LIST_TYPE m_type{ D3D12_COMMAND_LIST_TYPE_DIRECT };
-        uint32_t m_currentFrameIndex{ 0 };
-        bool m_isRecording{ false };
+        DX12CommandQueue* m_targetQueue{nullptr};
+        D3D12_COMMAND_LIST_TYPE m_type{D3D12_COMMAND_LIST_TYPE_DIRECT};
+        uint32_t m_currentFrameIndex{0};
+        bool m_isRecording{false};
     };
 
-}
+} // namespace Arcueid::RHI::DX12

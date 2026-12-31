@@ -17,11 +17,11 @@ namespace Arcueid::RHI::DX12 {
     };
 
     struct BufferDesc {
-        BufferUsage usage{ BufferUsage::Default };
-        uint64_t sizeInBytes{ 0 };
-        uint32_t stride{ 0 };
-        bool createSRV{ false };
-        bool createUAV{ false };
+        BufferUsage usage{BufferUsage::Default};
+        uint64_t sizeInBytes{0};
+        uint32_t stride{0};
+        bool createSRV{false};
+        bool createUAV{false};
     };
 
     class DX12Buffer {
@@ -32,11 +32,7 @@ namespace Arcueid::RHI::DX12 {
         DX12Buffer(const DX12Buffer&) = delete;
         DX12Buffer& operator=(const DX12Buffer&) = delete;
 
-        void Initialize(
-            ID3D12Device10* device,
-            DX12DescriptorManager* descriptorManager,
-            const BufferDesc& desc
-        );
+        void Initialize(ID3D12Device10* device, DX12DescriptorManager* descriptorManager, const BufferDesc& desc);
         void Shutdown() noexcept;
 
         void UpdateData(const void* data, size_t sizeInBytes, size_t offsetInBytes = 0);
@@ -55,11 +51,11 @@ namespace Arcueid::RHI::DX12 {
         void CreateUAV(ID3D12Device10* device);
 
         BufferDesc m_desc{};
-        DX12DescriptorManager* m_descriptorManager{ nullptr };
+        DX12DescriptorManager* m_descriptorManager{nullptr};
         ComPtr<ID3D12Resource> m_resource;
         DescriptorHandle m_srvHandle{};
         DescriptorHandle m_uavHandle{};
-        void* m_mappedData{ nullptr };
+        void* m_mappedData{nullptr};
     };
 
-}
+} // namespace Arcueid::RHI::DX12

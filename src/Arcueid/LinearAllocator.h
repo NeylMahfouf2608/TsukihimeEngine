@@ -11,16 +11,10 @@ namespace Core::Memory {
         uint8_t* m_StartPtr;
 
     public:
-        LinearAllocator(size_t size, void* preallocatedMemory) :
-            m_TotalSize(size),
-            m_CurrentOffset(0),
-            m_StartPtr(static_cast<uint8_t*>(preallocatedMemory))
-        {
-        }
+        LinearAllocator(size_t size, void* preallocatedMemory)
+            : m_TotalSize(size), m_CurrentOffset(0), m_StartPtr(static_cast<uint8_t*>(preallocatedMemory)) {}
 
-        ~LinearAllocator() {
-            m_StartPtr = nullptr;
-        }
+        ~LinearAllocator() { m_StartPtr = nullptr; }
 
         LinearAllocator(const LinearAllocator&) = delete;
         LinearAllocator& operator=(const LinearAllocator&) = delete;
@@ -45,9 +39,7 @@ namespace Core::Memory {
             return reinterpret_cast<void*>(alignedAddress);
         }
 
-        void Reset() {
-            m_CurrentOffset = 0;
-        }
+        void Reset() { m_CurrentOffset = 0; }
 
         size_t GetUsedMemory() const { return m_CurrentOffset; }
         size_t GetTotalSize() const { return m_TotalSize; }

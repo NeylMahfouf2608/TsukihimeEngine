@@ -50,7 +50,7 @@ TEST_CASE("Benchmark: LinearAllocator vs malloc/free", "[.][Benchmark][Memory]")
 
 TEST_CASE("Benchmark: DX12DescriptorManager throughput and fragmentation", "[.][Benchmark][RHI]") {
     DX12Device device;
-    device.Initialize({ .enableDebugLayer = false, .enableGpuValidation = false });
+    device.Initialize({.enableDebugLayer = false, .enableGpuValidation = false});
 
     DX12DescriptorManager manager;
     manager.Initialize(device.GetD3D12Device()); // Full 1,000,000 SRV/CBV/UAV heap
@@ -107,39 +107,23 @@ TEST_CASE("Benchmark: Meshlet generation (CPU)", "[.][Benchmark][Scene]") {
     // 128x96 sphere ~= 24,576 triangles
     GenerateUVSphere(1.0f, 128, 96, vertices, indices);
 
-    const size_t maxMeshlets = meshopt_buildMeshletsBound(
-        indices.size(), MAX_MESHLET_VERTICES, MAX_MESHLET_TRIANGLES
-    );
+    const size_t maxMeshlets = meshopt_buildMeshletsBound(indices.size(), MAX_MESHLET_VERTICES, MAX_MESHLET_TRIANGLES);
     std::vector<meshopt_Meshlet> rawMeshlets(maxMeshlets);
     std::vector<uint32_t> meshletVertices(maxMeshlets * MAX_MESHLET_VERTICES);
     std::vector<uint8_t> meshletTriangles(maxMeshlets * MAX_MESHLET_TRIANGLES * 3);
 
     BENCHMARK("meshopt_buildMeshlets + bounds (24.5k tris, cone_weight=0.25)") {
-        const size_t count = meshopt_buildMeshlets(
-            rawMeshlets.data(),
-            meshletVertices.data(),
-            meshletTriangles.data(),
-            indices.data(),
-            indices.size(),
-            &vertices[0].position[0],
-            vertices.size(),
-            sizeof(Vertex),
-            MAX_MESHLET_VERTICES,
-            MAX_MESHLET_TRIANGLES,
-            0.25f
-        );
+        const size_t count =
+            meshopt_buildMeshlets(rawMeshlets.data(), meshletVertices.data(), meshletTriangles.data(), indices.data(),
+                                  indices.size(), &vertices[0].position[0], vertices.size(), sizeof(Vertex),
+                                  MAX_MESHLET_VERTICES, MAX_MESHLET_TRIANGLES, 0.25f);
 
         float radiusSum = 0.0f;
         for (size_t i = 0; i < count; ++i) {
             const auto& m = rawMeshlets[i];
             const meshopt_Bounds b = meshopt_computeMeshletBounds(
-                &meshletVertices[m.vertex_offset],
-                &meshletTriangles[m.triangle_offset],
-                m.triangle_count,
-                &vertices[0].position[0],
-                vertices.size(),
-                sizeof(Vertex)
-            );
+                &meshletVertices[m.vertex_offset], &meshletTriangles[m.triangle_offset], m.triangle_count,
+                &vertices[0].position[0], vertices.size(), sizeof(Vertex));
             radiusSum += b.radius;
         }
         return radiusSum;
@@ -163,13 +147,14 @@ TEST_CASE("Benchmark: Slang shader compilation", "[.][Benchmark][RHI]") {
 
 TEST_CASE("Benchmark: GPU texture upload + mipmap generation (1024x1024)", "[.][Benchmark][RHI][GPU]") {
     DX12Device device;
-    device.Initialize({ .enableDebugLayer = false, .enableGpuValidation = false });
+    device.Initialize({.enableDebugLayer = false, .enableGpuValidation = false});
 
     DX12CommandQueue queue;
     queue.Initialize(device.GetD3D12Device(), D3D12_COMMAND_LIST_TYPE_DIRECT);
 
     DX12DescriptorManager descriptors;
-    descriptors.Initialize(device.GetD3D12Device(), { .maxResources = 256, .maxSamplers = 16, .maxRTVs = 8, .maxDSVs = 4 });
+    descriptors.Initialize(device.GetD3D12Device(),
+                           {.maxResources = 256, .maxSamplers = 16, .maxRTVs = 8, .maxDSVs = 4});
 
     DX12ShaderCompiler compiler;
     compiler.Initialize();
@@ -184,18 +169,17 @@ TEST_CASE("Benchmark: GPU texture upload + mipmap generation (1024x1024)", "[.][
     BENCHMARK_ADVANCED("Create + Upload + GenerateMips 1024x1024 RGBA8")(Catch::Benchmark::Chronometer meter) {
         meter.measure([&] {
             DX12Texture tex;
-            tex.Initialize(device.GetD3D12Device(), &descriptors, {
-                .width = kSize,
-                .height = kSize,
-                .mipLevels = 0,
-                .format = DXGI_FORMAT_R8G8B8A8_UNORM_SRGB,
-                .flags = D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS,
-                .createSRV = true
-                });
+            tex.Initialize(device.GetD3D12Device(), &descriptors,
+                           {.width = kSize,
+                            .height = kSize,
+                            .mipLevels = 0,
+                            .format = DXGI_FORMAT_R8G8B8A8_UNORM_SRGB,
+                            .flags = D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS,
+                            .createSRV = true});
             tex.UploadToGPU(device.GetD3D12Device(), &queue, pixels.data(), 4);
             mipGen.Generate(device.GetD3D12Device(), &queue, &descriptors, tex);
             return tex.GetMipLevels();
-            });
+        });
     };
 
     mipGen.Shutdown();

@@ -27,12 +27,10 @@ namespace Arcueid::RHI::DX12 {
             }
             return format;
         }
-    }
+    } // namespace
 
-    void DX12MipmapGenerator::Initialize(
-        ID3D12Device10* device,
-        DX12DescriptorManager* descriptorManager,
-        const DX12ShaderCompiler& shaderCompiler) {
+    void DX12MipmapGenerator::Initialize(ID3D12Device10* device, DX12DescriptorManager* descriptorManager,
+                                         const DX12ShaderCompiler& shaderCompiler) {
 
         Shutdown();
         m_descManager = descriptorManager;
@@ -47,15 +45,15 @@ namespace Arcueid::RHI::DX12 {
         rsDesc.Version = D3D_ROOT_SIGNATURE_VERSION_1_1;
         rsDesc.Desc_1_1.NumParameters = 1;
         rsDesc.Desc_1_1.pParameters = &rootParam;
-        rsDesc.Desc_1_1.Flags =
-            D3D12_ROOT_SIGNATURE_FLAG_CBV_SRV_UAV_HEAP_DIRECTLY_INDEXED |
-            D3D12_ROOT_SIGNATURE_FLAG_SAMPLER_HEAP_DIRECTLY_INDEXED;
+        rsDesc.Desc_1_1.Flags = D3D12_ROOT_SIGNATURE_FLAG_CBV_SRV_UAV_HEAP_DIRECTLY_INDEXED |
+                                D3D12_ROOT_SIGNATURE_FLAG_SAMPLER_HEAP_DIRECTLY_INDEXED;
 
         Microsoft::WRL::ComPtr<ID3DBlob> serialized, error;
         if (FAILED(D3D12SerializeVersionedRootSignature(&rsDesc, &serialized, &error))) {
             throw std::runtime_error("Failed to serialize MipmapGenerator root signature.");
         }
-        if (FAILED(device->CreateRootSignature(0, serialized->GetBufferPointer(), serialized->GetBufferSize(), IID_PPV_ARGS(&m_rootSignature)))) {
+        if (FAILED(device->CreateRootSignature(0, serialized->GetBufferPointer(), serialized->GetBufferSize(),
+                                               IID_PPV_ARGS(&m_rootSignature)))) {
             throw std::runtime_error("Failed to create MipmapGenerator root signature.");
         }
 
@@ -63,7 +61,7 @@ namespace Arcueid::RHI::DX12 {
 
         D3D12_COMPUTE_PIPELINE_STATE_DESC psoDesc{};
         psoDesc.pRootSignature = m_rootSignature.Get();
-        psoDesc.CS = { csBytecode.GetBufferPointer(), csBytecode.GetBufferSize()};
+        psoDesc.CS = {csBytecode.GetBufferPointer(), csBytecode.GetBufferSize()};
 
         if (FAILED(device->CreateComputePipelineState(&psoDesc, IID_PPV_ARGS(&m_pso)))) {
             throw std::runtime_error("Failed to create MipmapGenerator compute PSO.");
@@ -79,8 +77,7 @@ namespace Arcueid::RHI::DX12 {
         m_linearClampSampler = descriptorManager->GetOrCreateSampler(sampDesc);
     }
 
-    DX12MipmapGenerator::~DX12MipmapGenerator()
-    {
+    DX12MipmapGenerator::~DX12MipmapGenerator() {
         Shutdown();
     }
 
@@ -90,11 +87,8 @@ namespace Arcueid::RHI::DX12 {
         m_descManager = nullptr;
     }
 
-    void DX12MipmapGenerator::Generate(
-        ID3D12Device10* device,
-        DX12CommandQueue* queue,
-        DX12DescriptorManager* descriptorManager,
-        DX12Texture& texture) const {
+    void DX12MipmapGenerator::Generate(ID3D12Device10* device, DX12CommandQueue* queue,
+                                       DX12DescriptorManager* descriptorManager, DX12Texture& texture) const {
 
         const uint32_t mipCount = texture.GetMipLevels();
         if (mipCount <= 1) {
@@ -120,10 +114,8 @@ namespace Arcueid::RHI::DX12 {
         device->CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT, IID_PPV_ARGS(&alloc));
         device->CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_DIRECT, alloc.Get(), m_pso.Get(), IID_PPV_ARGS(&cmd));
 
-        ID3D12DescriptorHeap* heaps[] = {
-            descriptorManager->GetHeap(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV),
-            descriptorManager->GetHeap(D3D12_DESCRIPTOR_HEAP_TYPE_SAMPLER)
-        };
+        ID3D12DescriptorHeap* heaps[] = {descriptorManager->GetHeap(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV),
+                                         descriptorManager->GetHeap(D3D12_DESCRIPTOR_HEAP_TYPE_SAMPLER)};
         cmd->SetDescriptorHeaps(2, heaps);
         cmd->SetComputeRootSignature(m_rootSignature.Get());
 
@@ -136,7 +128,7 @@ namespace Arcueid::RHI::DX12 {
         toUav.LayoutBefore = D3D12_BARRIER_LAYOUT_COMMON;
         toUav.LayoutAfter = D3D12_BARRIER_LAYOUT_UNORDERED_ACCESS;
         toUav.pResource = texture.GetResource();
-        toUav.Subresources = { 1, mipCount - 1, 0, 1, 0, 1 };
+        toUav.Subresources = {1, mipCount - 1, 0, 1, 0, 1};
 
         D3D12_BARRIER_GROUP group{};
         group.Type = D3D12_BARRIER_TYPE_TEXTURE;
@@ -171,14 +163,14 @@ namespace Arcueid::RHI::DX12 {
             uavToSrv.LayoutBefore = D3D12_BARRIER_LAYOUT_UNORDERED_ACCESS;
             uavToSrv.LayoutAfter = D3D12_BARRIER_LAYOUT_SHADER_RESOURCE;
             uavToSrv.pResource = texture.GetResource();
-            uavToSrv.Subresources = { dstMip, 1, 0, 1, 0, 1 };
+            uavToSrv.Subresources = {dstMip, 1, 0, 1, 0, 1};
 
             group.pTextureBarriers = &uavToSrv;
             cmd->Barrier(1, &group);
         }
 
         cmd->Close();
-        ID3D12CommandList* lists[] = { cmd.Get() };
+        ID3D12CommandList* lists[] = {cmd.Get()};
         queue->GetD3D12Queue()->ExecuteCommandLists(1, lists);
         queue->Flush();
 
@@ -186,4 +178,4 @@ namespace Arcueid::RHI::DX12 {
             descriptorManager->ReleaseImmediate(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV, h.index);
         }
     }
-}
+} // namespace Arcueid::RHI::DX12

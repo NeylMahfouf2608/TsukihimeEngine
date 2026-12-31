@@ -29,30 +29,21 @@ namespace Arcueid::RHI::DX12 {
         void Initialize(const std::vector<std::string>& searchPaths = {});
         void Shutdown() noexcept;
 
-        [[nodiscard]] ShaderBytecode CompileFromFile(
-            std::string_view moduleName,
-            std::string_view entryPoint,
-            std::string_view profile = "sm_6_6"
-        ) const;
+        [[nodiscard]] ShaderBytecode CompileFromFile(std::string_view moduleName, std::string_view entryPoint,
+                                                     std::string_view profile = "sm_6_6") const;
 
-        [[nodiscard]] ShaderBytecode CompileFromSource(
-            std::string_view moduleName,
-            std::string_view sourceCode,
-            std::string_view entryPoint,
-            std::string_view profile = "sm_6_6"
-        ) const;
+        [[nodiscard]] ShaderBytecode CompileFromSource(std::string_view moduleName, std::string_view sourceCode,
+                                                       std::string_view entryPoint,
+                                                       std::string_view profile = "sm_6_6") const;
         void AddSearchPath(const std::filesystem::path& path);
 
     private:
         [[nodiscard]] Slang::ComPtr<slang::ISession> CreateSession(std::string_view profile) const;
-        [[nodiscard]] ShaderBytecode LinkAndExtractDXIL(
-            slang::ISession* session,
-            slang::IModule* module,
-            std::string_view entryPoint
-        ) const;
+        [[nodiscard]] ShaderBytecode LinkAndExtractDXIL(slang::ISession* session, slang::IModule* module,
+                                                        std::string_view entryPoint) const;
 
         Slang::ComPtr<slang::IGlobalSession> m_globalSession;
         std::vector<std::string> m_searchPaths;
     };
 
-}
+} // namespace Arcueid::RHI::DX12

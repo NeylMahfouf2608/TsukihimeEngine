@@ -36,21 +36,19 @@ namespace Arcueid::Platform {
         [[nodiscard]] void GetMouseDelta(float& outDeltaX, float& outDeltaY) const noexcept;
         void SetCursorLocked(bool locked) noexcept;
 
-
-
     private:
         static void FramebufferSizeCallback(GLFWwindow* handle, int width, int height);
-        double m_lastMouseX{ 0.0 };
-        double m_lastMouseY{ 0.0 };
-        float m_mouseDeltaX{ 0.0f };
-        float m_mouseDeltaY{ 0.0f };
-        bool m_firstMouse{ true };
-        bool m_cursorLocked{ false };
+        double m_lastMouseX{0.0};
+        double m_lastMouseY{0.0};
+        float m_mouseDeltaX{0.0f};
+        float m_mouseDeltaY{0.0f};
+        bool m_firstMouse{true};
+        bool m_cursorLocked{false};
 
-        GLFWwindow* m_window{ nullptr };
-        uint32_t m_width{ 0 };
-        uint32_t m_height{ 0 };
-        bool m_resized{ false };
+        GLFWwindow* m_window{nullptr};
+        uint32_t m_width{0};
+        uint32_t m_height{0};
+        bool m_resized{false};
     };
 
-}
+} // namespace Arcueid::Platform

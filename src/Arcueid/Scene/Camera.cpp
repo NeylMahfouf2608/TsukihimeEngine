@@ -66,12 +66,8 @@ namespace Arcueid::Scene {
 
     XMVECTOR Camera::GetForward() const noexcept {
         const float cosPitch = std::cos(m_pitch);
-        return XMVector3Normalize(XMVectorSet(
-            std::sin(m_yaw) * cosPitch,
-            std::sin(m_pitch),
-            std::cos(m_yaw) * cosPitch,
-            0.0f
-        ));
+        return XMVector3Normalize(
+            XMVectorSet(std::sin(m_yaw) * cosPitch, std::sin(m_pitch), std::cos(m_yaw) * cosPitch, 0.0f));
     }
 
     XMVECTOR Camera::GetRight() const noexcept {
@@ -115,4 +111,4 @@ namespace Arcueid::Scene {
         m_projDirty = false;
     }
 
-}
+} // namespace Arcueid::Scene

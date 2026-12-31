@@ -21,13 +21,8 @@ namespace Arcueid::Platform {
         glfwWindowHint(GLFW_CLIENT_API, GLFW_NO_API);
         std::string title(desc.title);
 
-        m_window = glfwCreateWindow(
-            static_cast<int>(desc.width),
-            static_cast<int>(desc.height),
-            title.c_str(),
-            nullptr,
-            nullptr
-        );
+        m_window = glfwCreateWindow(static_cast<int>(desc.width), static_cast<int>(desc.height), title.c_str(), nullptr,
+                                    nullptr);
 
         if (!m_window) {
             glfwTerminate();
@@ -118,4 +113,4 @@ namespace Arcueid::Platform {
         }
     }
 
-}
+} // namespace Arcueid::Platform

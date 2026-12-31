@@ -45,12 +45,12 @@ namespace Arcueid::RHI::DX12 {
 
         ComPtr<ID3D12CommandQueue> m_queue;
         ComPtr<ID3D12Fence> m_fence;
-        D3D12_COMMAND_LIST_TYPE m_type{ D3D12_COMMAND_LIST_TYPE_DIRECT };
+        D3D12_COMMAND_LIST_TYPE m_type{D3D12_COMMAND_LIST_TYPE_DIRECT};
 
         std::mutex m_submitMutex;
-        uint64_t m_nextFenceValue{ 1 };
-        std::atomic<uint64_t> m_lastCompletedFenceValue{ 0 };
-        std::atomic<bool> m_deviceRemoved{ false };
+        uint64_t m_nextFenceValue{1};
+        std::atomic<uint64_t> m_lastCompletedFenceValue{0};
+        std::atomic<bool> m_deviceRemoved{false};
     };
 
 } // namespace Arcueid::RHI::DX12

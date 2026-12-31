@@ -8,6 +8,7 @@
 #include <mutex>
 #include <unordered_map>
 #include <vector>
+#include <deque>
 
 namespace Arcueid::RHI::DX12 {
 
@@ -16,17 +17,13 @@ namespace Arcueid::RHI::DX12 {
     struct DescriptorHandle {
         static constexpr uint32_t INVALID_INDEX = ~0u;
 
-        uint32_t index{ INVALID_INDEX };
-        D3D12_CPU_DESCRIPTOR_HANDLE cpuHandle{ 0 };
-        D3D12_GPU_DESCRIPTOR_HANDLE gpuHandle{ 0 };
+        uint32_t index{INVALID_INDEX};
+        D3D12_CPU_DESCRIPTOR_HANDLE cpuHandle{0};
+        D3D12_GPU_DESCRIPTOR_HANDLE gpuHandle{0};
 
-        [[nodiscard]] constexpr bool IsValid() const noexcept {
-            return index != INVALID_INDEX;
-        }
+        [[nodiscard]] constexpr bool IsValid() const noexcept { return index != INVALID_INDEX; }
 
-        [[nodiscard]] constexpr bool IsShaderVisible() const noexcept {
-            return gpuHandle.ptr != 0;
-        }
+        [[nodiscard]] constexpr bool IsShaderVisible() const noexcept { return gpuHandle.ptr != 0; }
     };
 
     struct DescriptorHeapConfig {
@@ -70,11 +67,11 @@ namespace Arcueid::RHI::DX12 {
         struct SamplerDescHash {
             size_t operator()(const D3D12_SAMPLER_DESC& d) const noexcept {
                 auto hashCombine = [](size_t& seed, uint64_t v) noexcept {
-                    seed ^= std::hash<uint64_t>{}(v)+0x9e3779b97f4a7c15ULL + (seed << 6) + (seed >> 2);
-                    };
+                    seed ^= std::hash<uint64_t>{}(v) + 0x9e3779b97f4a7c15ULL + (seed << 6) + (seed >> 2);
+                };
                 auto floatBits = [](float f) noexcept -> uint32_t {
                     return std::bit_cast<uint32_t>(f == 0.0f ? 0.0f : f);
-                    };
+                };
 
                 size_t h = 0;
                 hashCombine(h, static_cast<uint64_t>(d.Filter));
@@ -95,25 +92,18 @@ namespace Arcueid::RHI::DX12 {
 
         struct SamplerDescEqual {
             bool operator()(const D3D12_SAMPLER_DESC& a, const D3D12_SAMPLER_DESC& b) const noexcept {
-                return a.Filter == b.Filter &&
-                    a.AddressU == b.AddressU &&
-                    a.AddressV == b.AddressV &&
-                    a.AddressW == b.AddressW &&
-                    a.MipLODBias == b.MipLODBias &&
-                    a.MaxAnisotropy == b.MaxAnisotropy &&
-                    a.ComparisonFunc == b.ComparisonFunc &&
-                    a.BorderColor[0] == b.BorderColor[0] &&
-                    a.BorderColor[1] == b.BorderColor[1] &&
-                    a.BorderColor[2] == b.BorderColor[2] &&
-                    a.BorderColor[3] == b.BorderColor[3] &&
-                    a.MinLOD == b.MinLOD &&
-                    a.MaxLOD == b.MaxLOD;
+                return a.Filter == b.Filter && a.AddressU == b.AddressU && a.AddressV == b.AddressV &&
+                       a.AddressW == b.AddressW && a.MipLODBias == b.MipLODBias && a.MaxAnisotropy == b.MaxAnisotropy &&
+                       a.ComparisonFunc == b.ComparisonFunc && a.BorderColor[0] == b.BorderColor[0] &&
+                       a.BorderColor[1] == b.BorderColor[1] && a.BorderColor[2] == b.BorderColor[2] &&
+                       a.BorderColor[3] == b.BorderColor[3] && a.MinLOD == b.MinLOD && a.MaxLOD == b.MaxLOD;
             }
         };
 
         class HeapAllocator {
         public:
-            void Initialize(ID3D12Device* device, D3D12_DESCRIPTOR_HEAP_TYPE type, uint32_t capacity, bool shaderVisible);
+            void Initialize(ID3D12Device* device, D3D12_DESCRIPTOR_HEAP_TYPE type, uint32_t capacity,
+                            bool shaderVisible);
             void Shutdown() noexcept;
 
             [[nodiscard]] DescriptorHandle Allocate();
@@ -128,26 +118,29 @@ namespace Arcueid::RHI::DX12 {
             ComPtr<ID3D12DescriptorHeap> heap;
 
         private:
-            void FreeBit(uint32_t index) noexcept;
+            void FreeIndex(uint32_t index) noexcept;
 
             mutable std::mutex m_mutex;
-            std::vector<uint64_t> m_freeBits;
-            std::vector<DeferredRelease> m_deferredReleases;
+            std::vector<uint32_t> m_freeIndices;
+            std::deque<DeferredRelease> m_deferredReleases;
+#ifdef _DEBUG
+            std::vector<uint8_t> m_occupied;
+#endif // _DEBUG
 
-            uint32_t m_firstFreeWord{ 0 };
-            uint32_t m_allocatedCount{ 0 };
-            uint32_t m_descriptorSize{ 0 };
-            uint32_t m_capacity{ 0 };
-            bool m_shaderVisible{ false };
+            uint32_t m_nextFreshIndex{0};
+            uint32_t m_allocatedCount{0};
+            uint32_t m_descriptorSize{0};
+            uint32_t m_capacity{0};
+            bool m_shaderVisible{false};
 
-            D3D12_CPU_DESCRIPTOR_HANDLE m_startCpuHandle{ 0 };
-            D3D12_GPU_DESCRIPTOR_HANDLE m_startGpuHandle{ 0 };
+            D3D12_CPU_DESCRIPTOR_HANDLE m_startCpuHandle{0};
+            D3D12_GPU_DESCRIPTOR_HANDLE m_startGpuHandle{0};
         };
 
-        ID3D12Device* m_device{ nullptr };
+        ID3D12Device* m_device{nullptr};
         std::array<HeapAllocator, D3D12_DESCRIPTOR_HEAP_TYPE_NUM_TYPES> m_heaps;
         std::mutex m_samplerCacheMutex;
         std::unordered_map<D3D12_SAMPLER_DESC, uint32_t, SamplerDescHash, SamplerDescEqual> m_samplerCache;
     };
 
-}
+} // namespace Arcueid::RHI::DX12

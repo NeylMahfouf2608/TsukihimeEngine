@@ -29,4 +29,4 @@ namespace Arcueid::RHI::DX12 {
         ComPtr<ID3D12RootSignature> m_rootSignature;
     };
 
-}
+} // namespace Arcueid::RHI::DX12

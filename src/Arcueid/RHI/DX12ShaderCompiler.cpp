@@ -50,34 +50,36 @@ namespace Arcueid::RHI::DX12 {
         return session;
     }
 
-    ShaderBytecode DX12ShaderCompiler::LinkAndExtractDXIL(
-        slang::ISession* session,
-        slang::IModule* module,
-        std::string_view entryPoint) const {
+    ShaderBytecode DX12ShaderCompiler::LinkAndExtractDXIL(slang::ISession* session, slang::IModule* module,
+                                                          std::string_view entryPoint) const {
         std::string entryStr(entryPoint);
         Slang::ComPtr<slang::IEntryPoint> ep;
         if (SLANG_FAILED(module->findEntryPointByName(entryStr.c_str(), ep.writeRef())) || !ep) {
             throw std::runtime_error("Slang entry point not found: " + entryStr);
         }
 
-        slang::IComponentType* components[] = { module, ep.get() };
+        slang::IComponentType* components[] = {module, ep.get()};
         Slang::ComPtr<slang::IComponentType> composed;
         Slang::ComPtr<slang::IBlob> diagnostics;
 
-        if (SLANG_FAILED(session->createCompositeComponentType(components, 2, composed.writeRef(), diagnostics.writeRef()))) {
-            std::string msg = diagnostics ? static_cast<const char*>(diagnostics->getBufferPointer()) : "Unknown Slang link error.";
+        if (SLANG_FAILED(
+                session->createCompositeComponentType(components, 2, composed.writeRef(), diagnostics.writeRef()))) {
+            std::string msg =
+                diagnostics ? static_cast<const char*>(diagnostics->getBufferPointer()) : "Unknown Slang link error.";
             throw std::runtime_error(msg);
         }
 
         Slang::ComPtr<slang::IComponentType> linked;
         if (SLANG_FAILED(composed->link(linked.writeRef(), diagnostics.writeRef()))) {
-            std::string msg = diagnostics ? static_cast<const char*>(diagnostics->getBufferPointer()) : "Unknown Slang link error.";
+            std::string msg =
+                diagnostics ? static_cast<const char*>(diagnostics->getBufferPointer()) : "Unknown Slang link error.";
             throw std::runtime_error(msg);
         }
 
         Slang::ComPtr<slang::IBlob> dxilBlob;
         if (SLANG_FAILED(linked->getEntryPointCode(0, 0, dxilBlob.writeRef(), diagnostics.writeRef()))) {
-            std::string msg = diagnostics ? static_cast<const char*>(diagnostics->getBufferPointer()) : "Failed to emit DXIL bytecode.";
+            std::string msg = diagnostics ? static_cast<const char*>(diagnostics->getBufferPointer())
+                                          : "Failed to emit DXIL bytecode.";
             throw std::runtime_error(msg);
         }
 
@@ -87,50 +89,42 @@ namespace Arcueid::RHI::DX12 {
         return result;
     }
 
-    ShaderBytecode DX12ShaderCompiler::CompileFromFile(
-        std::string_view moduleName,
-        std::string_view entryPoint,
-        std::string_view profile) const {
+    ShaderBytecode DX12ShaderCompiler::CompileFromFile(std::string_view moduleName, std::string_view entryPoint,
+                                                       std::string_view profile) const {
         auto session = CreateSession(profile);
         std::string nameStr(moduleName);
 
         Slang::ComPtr<slang::IBlob> diagnostics;
         slang::IModule* module = session->loadModule(nameStr.c_str(), diagnostics.writeRef());
         if (!module) {
-            std::string msg = diagnostics ? static_cast<const char*>(diagnostics->getBufferPointer()) : "Failed to load Slang module.";
+            std::string msg = diagnostics ? static_cast<const char*>(diagnostics->getBufferPointer())
+                                          : "Failed to load Slang module.";
             throw std::runtime_error(msg);
         }
 
         return LinkAndExtractDXIL(session.get(), module, entryPoint);
     }
 
-    ShaderBytecode DX12ShaderCompiler::CompileFromSource(
-        std::string_view moduleName,
-        std::string_view sourceCode,
-        std::string_view entryPoint,
-        std::string_view profile) const {
+    ShaderBytecode DX12ShaderCompiler::CompileFromSource(std::string_view moduleName, std::string_view sourceCode,
+                                                         std::string_view entryPoint, std::string_view profile) const {
         auto session = CreateSession(profile);
         std::string nameStr(moduleName);
         std::string sourceStr(sourceCode);
 
         Slang::ComPtr<slang::IBlob> diagnostics;
-        slang::IModule* module = session->loadModuleFromSourceString(
-            nameStr.c_str(),
-            (nameStr + ".slang").c_str(),
-            sourceStr.c_str(),
-            diagnostics.writeRef()
-        );
+        slang::IModule* module = session->loadModuleFromSourceString(nameStr.c_str(), (nameStr + ".slang").c_str(),
+                                                                     sourceStr.c_str(), diagnostics.writeRef());
 
         if (!module) {
-            std::string msg = diagnostics ? static_cast<const char*>(diagnostics->getBufferPointer()) : "Failed to compile Slang source.";
+            std::string msg = diagnostics ? static_cast<const char*>(diagnostics->getBufferPointer())
+                                          : "Failed to compile Slang source.";
             throw std::runtime_error(msg);
         }
 
         return LinkAndExtractDXIL(session.get(), module, entryPoint);
     }
 
-    void DX12ShaderCompiler::AddSearchPath(const std::filesystem::path& path)
-    {
+    void DX12ShaderCompiler::AddSearchPath(const std::filesystem::path& path) {
         m_searchPaths.push_back(path.string());
     }
-}
+} // namespace Arcueid::RHI::DX12

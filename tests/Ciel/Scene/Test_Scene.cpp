@@ -45,8 +45,8 @@ TEST_CASE("Camera basis vectors, clamping, LookAt, and movement are consistent",
     }
 
     SECTION("LookAt aligns forward vector toward target") {
-        const XMFLOAT3 pos{ 2.0f, 3.0f, -5.0f };
-        const XMFLOAT3 target{ -1.0f, 1.0f, 4.0f };
+        const XMFLOAT3 pos{2.0f, 3.0f, -5.0f};
+        const XMFLOAT3 target{-1.0f, 1.0f, 4.0f};
         cam.LookAt(pos, target);
 
         const XMVECTOR expectedDir = XMVector3Normalize(XMVectorSubtract(XMLoadFloat3(&target), XMLoadFloat3(&pos)));
@@ -55,7 +55,7 @@ TEST_CASE("Camera basis vectors, clamping, LookAt, and movement are consistent",
     }
 
     SECTION("MoveLocal translates along forward, right, and world up") {
-        cam.SetPosition({ 0.0f, 0.0f, 0.0f });
+        cam.SetPosition({0.0f, 0.0f, 0.0f});
         cam.SetRotation(0.0f, 0.0f); // Forward = +Z, Right = +X, Up = +Y
         cam.MoveLocal(2.0f, -3.0f, 5.0f);
 
@@ -94,19 +94,12 @@ TEST_CASE("GenerateUVSphere produces valid topology, radius, and unit normals", 
     }
 
     for (const Vertex& v : vertices) {
-        const float dist = std::sqrt(
-            v.position[0] * v.position[0] +
-            v.position[1] * v.position[1] +
-            v.position[2] * v.position[2]
-        );
+        const float dist =
+            std::sqrt(v.position[0] * v.position[0] + v.position[1] * v.position[1] + v.position[2] * v.position[2]);
         REQUIRE(dist == Catch::Approx(kRadius).margin(1e-4f));
 
         // Normals must be unit-length and aligned with radial direction
-        const float nLen = std::sqrt(
-            v.normal[0] * v.normal[0] +
-            v.normal[1] * v.normal[1] +
-            v.normal[2] * v.normal[2]
-        );
+        const float nLen = std::sqrt(v.normal[0] * v.normal[0] + v.normal[1] * v.normal[1] + v.normal[2] * v.normal[2]);
         REQUIRE(nLen == Catch::Approx(1.0f).margin(1e-4f));
     }
 }
@@ -119,7 +112,8 @@ TEST_CASE("Model::InitializeFromGeometry builds meshlets, bounds, and GPU SRVs",
     REQUIRE_NOTHROW(queue.Initialize(device.GetD3D12Device(), D3D12_COMMAND_LIST_TYPE_DIRECT));
 
     DX12DescriptorManager descriptors;
-    REQUIRE_NOTHROW(descriptors.Initialize(device.GetD3D12Device(), { .maxResources = 128, .maxSamplers = 16, .maxRTVs = 8, .maxDSVs = 4 }));
+    REQUIRE_NOTHROW(descriptors.Initialize(device.GetD3D12Device(),
+                                           {.maxResources = 128, .maxSamplers = 16, .maxRTVs = 8, .maxDSVs = 4}));
 
     std::vector<Vertex> vertices;
     std::vector<uint32_t> indices;

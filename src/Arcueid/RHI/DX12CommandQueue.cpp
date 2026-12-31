@@ -7,11 +7,9 @@ namespace Arcueid::RHI::DX12 {
 
     namespace {
         struct ThreadFenceEvent {
-            HANDLE handle{ nullptr };
+            HANDLE handle{nullptr};
 
-            ThreadFenceEvent() {
-                handle = ::CreateEvent(nullptr, FALSE, FALSE, nullptr);
-            }
+            ThreadFenceEvent() { handle = ::CreateEvent(nullptr, FALSE, FALSE, nullptr); }
 
             ~ThreadFenceEvent() {
                 if (handle) {
@@ -62,8 +60,7 @@ namespace Arcueid::RHI::DX12 {
         if (m_queue && m_fence && !m_deviceRemoved.load(std::memory_order_acquire)) {
             try {
                 Flush();
-            }
-            catch (...) {
+            } catch (...) {
                 // Device may have been removed; proceed with cleanup safely
             }
         }
@@ -78,7 +75,7 @@ namespace Arcueid::RHI::DX12 {
 
     uint64_t DX12CommandQueue::ExecuteCommandList(ID3D12CommandList* commandList) {
         assert(commandList != nullptr);
-        ID3D12CommandList* const lists[] = { commandList };
+        ID3D12CommandList* const lists[] = {commandList};
         return ExecuteCommandLists(lists);
     }
 
@@ -183,11 +180,8 @@ namespace Arcueid::RHI::DX12 {
     void DX12CommandQueue::AdvanceCompletedFence(uint64_t completedValue) noexcept {
         uint64_t current = m_lastCompletedFenceValue.load(std::memory_order_acquire);
         while (completedValue > current &&
-            !m_lastCompletedFenceValue.compare_exchange_weak(
-                current,
-                completedValue,
-                std::memory_order_release,
-                std::memory_order_acquire)) {
+               !m_lastCompletedFenceValue.compare_exchange_weak(current, completedValue, std::memory_order_release,
+                                                                std::memory_order_acquire)) {
         }
     }
 

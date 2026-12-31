@@ -9,22 +9,23 @@ namespace Arcueid::RHI::DX12 {
     namespace {
         D3D12_HEAP_TYPE ToD3D12HeapType(BufferUsage usage) noexcept {
             switch (usage) {
-            case BufferUsage::Default:  return D3D12_HEAP_TYPE_DEFAULT;
-            case BufferUsage::Upload:   return D3D12_HEAP_TYPE_UPLOAD;
-            case BufferUsage::Readback: return D3D12_HEAP_TYPE_READBACK;
+            case BufferUsage::Default:
+                return D3D12_HEAP_TYPE_DEFAULT;
+            case BufferUsage::Upload:
+                return D3D12_HEAP_TYPE_UPLOAD;
+            case BufferUsage::Readback:
+                return D3D12_HEAP_TYPE_READBACK;
             }
             return D3D12_HEAP_TYPE_DEFAULT;
         }
-    }
+    } // namespace
 
     DX12Buffer::~DX12Buffer() {
         Shutdown();
     }
 
-    void DX12Buffer::Initialize(
-        ID3D12Device10* device,
-        DX12DescriptorManager* descriptorManager,
-        const BufferDesc& desc) {
+    void DX12Buffer::Initialize(ID3D12Device10* device, DX12DescriptorManager* descriptorManager,
+                                const BufferDesc& desc) {
         assert(device != nullptr);
         assert(desc.sizeInBytes > 0);
         assert(!(desc.createUAV && desc.usage != BufferUsage::Default) && "UAV buffers must use Default heap.");
@@ -58,26 +59,18 @@ namespace Arcueid::RHI::DX12 {
         resourceDesc.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
         resourceDesc.Flags = desc.createUAV ? D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS : D3D12_RESOURCE_FLAG_NONE;
 
-        if (FAILED(device->CreateCommittedResource3(
-            &heapProps,
-            D3D12_HEAP_FLAG_NONE,
-            &resourceDesc,
-            D3D12_BARRIER_LAYOUT_UNDEFINED,
-            nullptr,
-            nullptr,
-            0,
-            nullptr,
-            IID_PPV_ARGS(&m_resource)))) {
+        if (FAILED(device->CreateCommittedResource3(&heapProps, D3D12_HEAP_FLAG_NONE, &resourceDesc,
+                                                    D3D12_BARRIER_LAYOUT_UNDEFINED, nullptr, nullptr, 0, nullptr,
+                                                    IID_PPV_ARGS(&m_resource)))) {
             throw std::runtime_error("Failed to create D3D12 Buffer resource.");
         }
 
         if (desc.usage == BufferUsage::Upload) {
-            D3D12_RANGE readRange{ 0, 0 };
+            D3D12_RANGE readRange{0, 0};
             if (FAILED(m_resource->Map(0, &readRange, &m_mappedData))) {
                 throw std::runtime_error("Failed to map D3D12 Upload Buffer.");
             }
-        }
-        else if (desc.usage == BufferUsage::Readback) {
+        } else if (desc.usage == BufferUsage::Readback) {
             if (FAILED(m_resource->Map(0, nullptr, &m_mappedData))) {
                 throw std::runtime_error("Failed to map D3D12 Readback Buffer.");
             }
@@ -143,8 +136,7 @@ namespace Arcueid::RHI::DX12 {
             srvDesc.Buffer.NumElements = static_cast<UINT>(m_desc.sizeInBytes / m_desc.stride);
             srvDesc.Buffer.StructureByteStride = m_desc.stride;
             srvDesc.Buffer.Flags = D3D12_BUFFER_SRV_FLAG_NONE;
-        }
-        else {
+        } else {
             assert(m_desc.sizeInBytes % 4 == 0 && "Raw ByteAddressBuffer size must be a multiple of 4 bytes.");
             srvDesc.Format = DXGI_FORMAT_R32_TYPELESS;
             srvDesc.Buffer.NumElements = static_cast<UINT>(m_desc.sizeInBytes / 4);
@@ -171,8 +163,7 @@ namespace Arcueid::RHI::DX12 {
             uavDesc.Buffer.NumElements = static_cast<UINT>(m_desc.sizeInBytes / m_desc.stride);
             uavDesc.Buffer.StructureByteStride = m_desc.stride;
             uavDesc.Buffer.Flags = D3D12_BUFFER_UAV_FLAG_NONE;
-        }
-        else {
+        } else {
             assert(m_desc.sizeInBytes % 4 == 0 && "Raw ByteAddressBuffer size must be a multiple of 4 bytes.");
             uavDesc.Format = DXGI_FORMAT_R32_TYPELESS;
             uavDesc.Buffer.NumElements = static_cast<UINT>(m_desc.sizeInBytes / 4);
@@ -183,27 +174,24 @@ namespace Arcueid::RHI::DX12 {
         device->CreateUnorderedAccessView(m_resource.Get(), nullptr, &uavDesc, m_uavHandle.cpuHandle);
     }
 
-    void DX12Buffer::UploadToGPU(ID3D12Device10* device, DX12CommandQueue* queue, const void* data, size_t sizeInBytes) {
+    void DX12Buffer::UploadToGPU(ID3D12Device10* device, DX12CommandQueue* queue, const void* data,
+                                 size_t sizeInBytes) {
         assert(device != nullptr && queue != nullptr);
         assert(m_resource != nullptr && m_desc.usage == BufferUsage::Default);
         assert(data != nullptr && sizeInBytes > 0 && sizeInBytes <= m_desc.sizeInBytes);
 
-        //Temporary staging buffer in Upload heap
         DX12Buffer stagingBuffer;
-        stagingBuffer.Initialize(device, nullptr, {
-            .usage = BufferUsage::Upload,
-            .sizeInBytes = sizeInBytes
-            });
+        stagingBuffer.Initialize(device, nullptr, {.usage = BufferUsage::Upload, .sizeInBytes = sizeInBytes});
         stagingBuffer.UpdateData(data, sizeInBytes);
 
-         //One-shot command allocator & command list
         ComPtr<ID3D12CommandAllocator> allocator;
         if (FAILED(device->CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT, IID_PPV_ARGS(&allocator)))) {
             throw std::runtime_error("Failed to create staging command allocator.");
         }
 
         ComPtr<ID3D12GraphicsCommandList7> cmdList;
-        if (FAILED(device->CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_DIRECT, allocator.Get(), nullptr, IID_PPV_ARGS(&cmdList)))) {
+        if (FAILED(device->CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_DIRECT, allocator.Get(), nullptr,
+                                             IID_PPV_ARGS(&cmdList)))) {
             throw std::runtime_error("Failed to create staging command list.");
         }
 
@@ -213,10 +201,9 @@ namespace Arcueid::RHI::DX12 {
             throw std::runtime_error("Failed to close staging command list.");
         }
 
-        // 3. Submit and wait until GPU copy completes before destroying stagingBuffer
-        ID3D12CommandList* lists[] = { cmdList.Get() };
+        ID3D12CommandList* lists[] = {cmdList.Get()};
         queue->GetD3D12Queue()->ExecuteCommandLists(1, lists);
         queue->Flush();
     }
 
-}
+} // namespace Arcueid::RHI::DX12

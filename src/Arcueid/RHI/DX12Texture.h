@@ -11,15 +11,15 @@ namespace Arcueid::RHI::DX12 {
     using Microsoft::WRL::ComPtr;
 
     struct TextureDesc {
-        uint32_t width{ 1 };
-        uint32_t height{ 1 };
-        uint32_t mipLevels{ 1 };
-        DXGI_FORMAT format{ DXGI_FORMAT_R8G8B8A8_UNORM };
-        D3D12_RESOURCE_FLAGS flags{ D3D12_RESOURCE_FLAG_NONE };
-        D3D12_BARRIER_LAYOUT initialLayout{ D3D12_BARRIER_LAYOUT_COMMON };
-        bool createDSV{ false };
-        bool createSRV{ false };
-        float clearDepth{ 1.0f };
+        uint32_t width{1};
+        uint32_t height{1};
+        uint32_t mipLevels{1};
+        DXGI_FORMAT format{DXGI_FORMAT_R8G8B8A8_UNORM};
+        D3D12_RESOURCE_FLAGS flags{D3D12_RESOURCE_FLAG_NONE};
+        D3D12_BARRIER_LAYOUT initialLayout{D3D12_BARRIER_LAYOUT_COMMON};
+        bool createDSV{false};
+        bool createSRV{false};
+        float clearDepth{1.0f};
     };
 
     class DX12Texture {
@@ -33,17 +33,10 @@ namespace Arcueid::RHI::DX12 {
         DX12Texture(DX12Texture&& other) noexcept;
         DX12Texture& operator=(DX12Texture&& other) noexcept;
 
-        void Initialize(
-            ID3D12Device10* device,
-            DX12DescriptorManager* descriptorManager,
-            const TextureDesc& desc
-        );
+        void Initialize(ID3D12Device10* device, DX12DescriptorManager* descriptorManager, const TextureDesc& desc);
 
-        void UploadToGPU(
-            ID3D12Device10* device,
-            DX12CommandQueue* queue,
-            const void* pixels,
-            uint32_t bytesPerPixel = 4);
+        void UploadToGPU(ID3D12Device10* device, DX12CommandQueue* queue, const void* pixels,
+                         uint32_t bytesPerPixel = 4);
         void Shutdown() noexcept;
 
         [[nodiscard]] ID3D12Resource* GetResource() const noexcept { return m_resource.Get(); }
@@ -60,10 +53,10 @@ namespace Arcueid::RHI::DX12 {
         void CreateSRV(ID3D12Device10* device);
 
         TextureDesc m_desc{};
-        DX12DescriptorManager* m_descriptorManager{ nullptr };
+        DX12DescriptorManager* m_descriptorManager{nullptr};
         ComPtr<ID3D12Resource> m_resource;
         DescriptorHandle m_dsvHandle{};
         DescriptorHandle m_srvHandle{};
     };
 
-}
+} // namespace Arcueid::RHI::DX12

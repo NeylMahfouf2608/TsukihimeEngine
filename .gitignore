@@ -21,3 +21,4 @@ _deps/
 *.dll
 .DS_Store
 Thumbs.db
+/benchmarks

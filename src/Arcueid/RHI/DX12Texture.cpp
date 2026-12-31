@@ -16,17 +16,14 @@ namespace Arcueid::RHI::DX12 {
             }
             return format;
         }
-    }
-
+    } // namespace
 
     DX12Texture::~DX12Texture() {
         Shutdown();
     }
 
-    void DX12Texture::Initialize(
-        ID3D12Device10* device,
-        DX12DescriptorManager* descriptorManager,
-        const TextureDesc& desc) {
+    void DX12Texture::Initialize(ID3D12Device10* device, DX12DescriptorManager* descriptorManager,
+                                 const TextureDesc& desc) {
         assert(device != nullptr);
         assert(desc.width > 0 && desc.height > 0);
 
@@ -37,8 +34,7 @@ namespace Arcueid::RHI::DX12 {
         Shutdown();
 
         m_desc = desc;
-        if (m_desc.mipLevels == 0)
-        {
+        if (m_desc.mipLevels == 0) {
             m_desc.mipLevels = CalculateMipLevels(desc.width, desc.height);
         }
         m_descriptorManager = descriptorManager;
@@ -61,7 +57,6 @@ namespace Arcueid::RHI::DX12 {
         resourceDesc.MipLevels = m_desc.mipLevels;
         resourceDesc.Format = ToResourceFormat(m_desc.format, m_desc.flags);
 
-
         D3D12_CLEAR_VALUE clearValue{};
         const D3D12_CLEAR_VALUE* pClearValue = nullptr;
         if ((desc.flags & D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL) != 0) {
@@ -71,16 +66,8 @@ namespace Arcueid::RHI::DX12 {
             pClearValue = &clearValue;
         }
 
-        if (FAILED(device->CreateCommittedResource3(
-            &heapProps,
-            D3D12_HEAP_FLAG_NONE,
-            &resourceDesc,
-            desc.initialLayout,
-            pClearValue,
-            nullptr,
-            0,
-            nullptr,
-            IID_PPV_ARGS(&m_resource)))) {
+        if (FAILED(device->CreateCommittedResource3(&heapProps, D3D12_HEAP_FLAG_NONE, &resourceDesc, desc.initialLayout,
+                                                    pClearValue, nullptr, 0, nullptr, IID_PPV_ARGS(&m_resource)))) {
             throw std::runtime_error("Failed to create D3D12 Texture resource.");
         }
 
@@ -140,11 +127,8 @@ namespace Arcueid::RHI::DX12 {
     }
 
     DX12Texture::DX12Texture(DX12Texture&& other) noexcept
-        : m_desc(other.m_desc)
-        , m_descriptorManager(other.m_descriptorManager)
-        , m_resource(std::move(other.m_resource))
-        , m_dsvHandle(other.m_dsvHandle)
-        , m_srvHandle(other.m_srvHandle) {
+        : m_desc(other.m_desc), m_descriptorManager(other.m_descriptorManager), m_resource(std::move(other.m_resource)),
+          m_dsvHandle(other.m_dsvHandle), m_srvHandle(other.m_srvHandle) {
         other.m_desc = {};
         other.m_descriptorManager = nullptr;
         other.m_dsvHandle = {};
@@ -168,11 +152,8 @@ namespace Arcueid::RHI::DX12 {
         return *this;
     }
 
-    void DX12Texture::UploadToGPU(
-        ID3D12Device10* device,
-        DX12CommandQueue* queue,
-        const void* pixels,
-        uint32_t bytesPerPixel) {
+    void DX12Texture::UploadToGPU(ID3D12Device10* device, DX12CommandQueue* queue, const void* pixels,
+                                  uint32_t bytesPerPixel) {
         assert(device != nullptr && queue != nullptr && pixels != nullptr);
         assert(m_resource != nullptr);
 
@@ -184,9 +165,8 @@ namespace Arcueid::RHI::DX12 {
         UINT64 totalBytes = 0;
         device->GetCopyableFootprints(&dstDesc, 0, 1, 0, &footprint, &numRows, &rowSizeInBytes, &totalBytes);
 
-        if (footprint.Footprint.Format == DXGI_FORMAT_R8G8B8A8_TYPELESS)
-        {
-            footprint.Footprint.Format = DXGI_FORMAT_R8G8B8A8_UNORM;    
+        if (footprint.Footprint.Format == DXGI_FORMAT_R8G8B8A8_TYPELESS) {
+            footprint.Footprint.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
         }
 
         D3D12_HEAP_PROPERTIES uploadHeap{};
@@ -202,13 +182,9 @@ namespace Arcueid::RHI::DX12 {
         stagingDesc.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
 
         ComPtr<ID3D12Resource> stagingBuffer;
-        if (FAILED(device->CreateCommittedResource(
-            &uploadHeap,
-            D3D12_HEAP_FLAG_NONE,
-            &stagingDesc,
-            D3D12_RESOURCE_STATE_GENERIC_READ,
-            nullptr,
-            IID_PPV_ARGS(&stagingBuffer)))) {
+        if (FAILED(device->CreateCommittedResource(&uploadHeap, D3D12_HEAP_FLAG_NONE, &stagingDesc,
+                                                   D3D12_RESOURCE_STATE_GENERIC_READ, nullptr,
+                                                   IID_PPV_ARGS(&stagingBuffer)))) {
             throw std::runtime_error("Failed to create texture staging buffer.");
         }
 
@@ -220,18 +196,16 @@ namespace Arcueid::RHI::DX12 {
         const uint8_t* src = static_cast<const uint8_t*>(pixels);
         const size_t srcRowPitch = static_cast<size_t>(m_desc.width) * bytesPerPixel;
         for (UINT y = 0; y < numRows; ++y) {
-            std::memcpy(
-                mapped + footprint.Offset + static_cast<size_t>(y) * footprint.Footprint.RowPitch,
-                src + static_cast<size_t>(y) * srcRowPitch,
-                srcRowPitch
-            );
+            std::memcpy(mapped + footprint.Offset + static_cast<size_t>(y) * footprint.Footprint.RowPitch,
+                        src + static_cast<size_t>(y) * srcRowPitch, srcRowPitch);
         }
         stagingBuffer->Unmap(0, nullptr);
 
         ComPtr<ID3D12CommandAllocator> alloc;
         ComPtr<ID3D12GraphicsCommandList7> cmd;
         if (FAILED(device->CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT, IID_PPV_ARGS(&alloc))) ||
-            FAILED(device->CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_DIRECT, alloc.Get(), nullptr, IID_PPV_ARGS(&cmd)))) {
+            FAILED(device->CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_DIRECT, alloc.Get(), nullptr,
+                                             IID_PPV_ARGS(&cmd)))) {
             throw std::runtime_error("Failed to create command list for texture upload.");
         }
 
@@ -243,7 +217,7 @@ namespace Arcueid::RHI::DX12 {
         toCopyDest.LayoutBefore = m_desc.initialLayout;
         toCopyDest.LayoutAfter = D3D12_BARRIER_LAYOUT_COPY_DEST;
         toCopyDest.pResource = m_resource.Get();
-        toCopyDest.Subresources = { 0, 1, 0, 1, 0, 1 };
+        toCopyDest.Subresources = {0, 1, 0, 1, 0, 1};
 
         D3D12_BARRIER_GROUP barrierGroup{};
         barrierGroup.Type = D3D12_BARRIER_TYPE_TEXTURE;
@@ -271,13 +245,13 @@ namespace Arcueid::RHI::DX12 {
         toShaderResource.LayoutBefore = D3D12_BARRIER_LAYOUT_COPY_DEST;
         toShaderResource.LayoutAfter = D3D12_BARRIER_LAYOUT_SHADER_RESOURCE;
         toShaderResource.pResource = m_resource.Get();
-        toShaderResource.Subresources = { 0, 1, 0, 1, 0, 1 };
+        toShaderResource.Subresources = {0, 1, 0, 1, 0, 1};
 
         barrierGroup.pTextureBarriers = &toShaderResource;
         cmd->Barrier(1, &barrierGroup);
 
         cmd->Close();
-        ID3D12CommandList* lists[] = { cmd.Get() };
+        ID3D12CommandList* lists[] = {cmd.Get()};
         queue->GetD3D12Queue()->ExecuteCommandLists(1, lists);
         queue->Flush();
     }
@@ -286,4 +260,4 @@ namespace Arcueid::RHI::DX12 {
         return std::max(1u, static_cast<uint32_t>(std::bit_width(std::max(width, height))));
     }
 
-}
+} // namespace Arcueid::RHI::DX12
