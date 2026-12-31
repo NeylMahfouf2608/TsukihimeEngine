@@ -19,6 +19,7 @@ if(MSVC)
     target_compile_options(tsukihime_compiler_options INTERFACE
         /W4
         /permissive-
+	/utf8
         /arch:AVX2
         $<$<CONFIG:Release>:/O2>
     )

@@ -1,3 +1,5 @@
+#include <Windows.h>
+
 #include "Arcueid/Platforms/Window.h"
 #include "Arcueid/RHI/DX12Device.h"
 #include "Arcueid/RHI/DX12CommandQueue.h"
@@ -30,6 +32,11 @@ using namespace DirectX;
 using namespace Arcueid::Platform;
 using namespace Arcueid::RHI::DX12;
 using namespace Arcueid::Scene;
+
+extern "C" {
+__declspec(dllexport) extern const UINT D3D12SDKVersion = 614;
+__declspec(dllexport) extern const char* D3D12SDKPath = ".\\D3D12\\";
+}
 
 struct DrawConstants {
     uint32_t vertexBufferIndex;
@@ -69,6 +76,15 @@ void ExtractFrustumPlanesLH(XMMATRIX viewProj, XMFLOAT4 outPlanes[6]) noexcept {
     outPlanes[5] = normalizePlane(m._13, m._23, m._33, m._43);                                 // Far  (z >= 0)
 }
 
+std::filesystem::path GetExecutableDir() {
+    wchar_t path[MAX_PATH]{};
+    const DWORD len = ::GetModuleFileNameW(nullptr, path, MAX_PATH);
+    if (len == 0 || len >= MAX_PATH) {
+        return std::filesystem::current_path();
+    }
+    return std::filesystem::path(path).parent_path();
+}
+
 int main(int argc, char** argv) {
     try {
         ArcWindow window;
@@ -104,9 +120,11 @@ int main(int argc, char** argv) {
         DX12CommandContext commandContext;
         commandContext.Initialize(device.GetD3D12Device(), &directQueue, D3D12_COMMAND_LIST_TYPE_DIRECT);
 
+        const std::filesystem::path exeDir = GetExecutableDir();
+
         DX12ShaderCompiler shaderCompiler;
         shaderCompiler.Initialize();
-        shaderCompiler.AddSearchPath(ARCUEID_SHADER_DIR);
+        shaderCompiler.AddSearchPath(exeDir / "shaders");
         ShaderBytecode asBytecode = shaderCompiler.CompileFromFile("MeshletPBR", "asMain");
         ShaderBytecode msBytecode = shaderCompiler.CompileFromFile("MeshletPBR", "msMain");
         ShaderBytecode psBytecode = shaderCompiler.CompileFromFile("MeshletPBR", "psMain");
@@ -120,7 +138,6 @@ int main(int argc, char** argv) {
         psoDesc.amplificationShader = &asBytecode;
         psoDesc.meshShader = &msBytecode;
         psoDesc.pixelShader = &psBytecode;
-        psoDesc.rtvFormat = DX12SwapChain::FORMAT;
         psoDesc.depthEnable = true;
         psoDesc.dsvFormat = DXGI_FORMAT_D32_FLOAT;
         psoDesc.cullMode = D3D12_CULL_MODE_NONE;
@@ -289,7 +306,8 @@ int main(int argc, char** argv) {
                                                   item.instanceIndex,
                                                   item.materialIndex,
                                                   debugMeshlets ? 1u : 0u};
-                cmd->SetGraphicsRoot32BitConstants(DX12RootSignature::ROOT_CONSTANTS_SLOT, 12, &drawConstants, 0);
+                cmd->SetGraphicsRoot32BitConstants(DX12RootSignature::ROOT_CONSTANTS_SLOT,
+                                                   sizeof(DrawConstants) / sizeof(uint32_t), &drawConstants, 0);
                 const uint32_t asGroupCount = (item.meshletCount + 31) / 32;
                 cmd->DispatchMesh(asGroupCount, 1, 1);
             }

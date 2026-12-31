@@ -3,22 +3,45 @@ add_library(Arcueid STATIC
     LinearAllocator.h
     Platforms/Window.h
     Platforms/Window.cpp
-    RHI/DX12Device.h
-    RHI/DX12Device.cpp
-    RHI/DX12CommandQueue.h
-    RHI/DX12CommandQueue.cpp
+    RHI/DX12Buffer.h
+    RHI/DX12Buffer.cpp
     RHI/DX12CommandContext.h
     RHI/DX12CommandContext.cpp
+    RHI/DX12CommandQueue.h
+    RHI/DX12CommandQueue.cpp
     RHI/DX12DescriptorManager.h
     RHI/DX12DescriptorManager.cpp
+    RHI/DX12Device.h
+    RHI/DX12Device.cpp
+    RHI/DX12MipGenerator.h
+    RHI/DX12MipGenerator.cpp
+    RHI/DX12PipelineState.h
+    RHI/DX12PipelineState.cpp
+    RHI/DX12RootSignature.h
+    RHI/DX12RootSignature.cpp
+    RHI/DX12ShaderCompiler.h
+    RHI/DX12ShaderCompiler.cpp
     RHI/DX12SwapChain.h
     RHI/DX12SwapChain.cpp
- "RHI/DX12ShaderCompiler.h" "RHI/DX12ShaderCompiler.cpp" "RHI/DX12RootSignature.h" "RHI/DX12RootSignature.cpp" "RHI/DX12Buffer.h" "RHI/DX12Buffer.cpp" "RHI/DX12PipelineState.h" "RHI/DX12PipelineState.cpp" "RHI/DX12Texture.h" "RHI/DX12Texture.cpp" "Scene/Camera.h" "Scene/Camera.cpp" "Scene/CameraController.h" "Scene/CameraController.cpp" "Scene/Mesh.h" "Scene/Mesh.cpp" "Scene/Model.h" "Scene/Model.cpp" "Scene/stb_imageImpl.cpp" "RHI/DX12MipGenerator.h" "RHI/DX12MipGenerator.cpp")
+    RHI/DX12Texture.h
+    RHI/DX12Texture.cpp
+    Scene/Camera.h
+    Scene/Camera.cpp
+    Scene/CameraController.h
+    Scene/CameraController.cpp
+    Scene/Mesh.h
+    Scene/Mesh.cpp
+    Scene/Model.h
+    Scene/Model.cpp
+    Scene/stb_imageImpl.cpp
+)
+
 target_include_directories(Arcueid
     PUBLIC
-        ${CMAKE_SOURCE_DIR}/src
+        ${PROJECT_SOURCE_DIR}/src
 )
-target_include_directories(Arcueid PUBLIC ${stb_SOURCE_DIR})
+target_include_directories(Arcueid SYSTEM PUBLIC ${stb_SOURCE_DIR})
+
 target_link_libraries(Arcueid
     PUBLIC
         Microsoft::DirectX-Headers
@@ -31,7 +54,6 @@ target_link_libraries(Arcueid
         dxcompiler
         meshoptimizer
         fastgltf::fastgltf
-
     PRIVATE
         tsukihime_compiler_options
 )

@@ -1,11 +1,8 @@
 #include "Mesh.h"
-#include <meshoptimizer.h>
 #include <cmath>
 #include <numbers>
 
 namespace Arcueid::Scene {
-
-    using namespace RHI::DX12;
 
     void GenerateUVSphere(float radius, uint32_t slices, uint32_t stacks, std::vector<Vertex>& outVertices,
                           std::vector<uint32_t>& outIndices) {
