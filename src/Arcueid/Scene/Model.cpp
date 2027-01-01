@@ -1,4 +1,5 @@
 #include "Model.h"
+#include "Arcueid/RHI/DX12UploadBatch.h"
 #include <fastgltf/core.hpp>
 #include <fastgltf/tools.hpp>
 #include <meshoptimizer.h>
@@ -236,8 +237,8 @@ namespace Arcueid::Scene {
         }
 
         void LoadTextures(const fastgltf::Asset& asset, const std::filesystem::path& baseDir, ID3D12Device10* device,
-                          DX12CommandQueue* queue, DX12DescriptorManager* descriptorManager,
-                          std::vector<DX12Texture>& outTextures, const DX12MipmapGenerator& mipGen) {
+                          DX12DescriptorManager* descriptorManager, std::vector<DX12Texture>& outTextures,
+                          const DX12MipmapGenerator& mipGen, DX12UploadBatch& uploadBatch) {
 
             const size_t imageCount = asset.images.size();
             std::vector<bool> imageIsSRGB(imageCount, false);
@@ -290,8 +291,8 @@ namespace Arcueid::Scene {
                     texDesc.flags = D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS;
                     texDesc.createSRV = true;
                     tex.Initialize(device, descriptorManager, texDesc);
-                    tex.UploadToGPU(device, queue, img.pixels.get(), 4);
-                    mipGen.Generate(device, queue, descriptorManager, tex);
+                    uploadBatch.UploadTexture(tex, img.pixels.get(), 4);
+                    uploadBatch.GenerateMips(mipGen, tex);
 
                     img.pixels.reset();
                 }
@@ -603,9 +604,13 @@ namespace Arcueid::Scene {
         fastgltf::Asset asset = ParseGLTFAsset(filepath);
         BuildData build;
 
+        DX12UploadBatch uploadBatch;
+        uploadBatch.Initialize(device, queue, descriptorManager);
+        uploadBatch.Begin();
+
         std::vector<uint32_t> samplerIndices;
         const uint32_t defaultSampler = LoadSamplers(asset, descriptorManager, samplerIndices);
-        LoadTextures(asset, filepath.parent_path(), device, queue, descriptorManager, m_textures, mipGen);
+        LoadTextures(asset, filepath.parent_path(), device, descriptorManager, m_textures, mipGen, uploadBatch);
         BuildMaterials(asset, m_textures, samplerIndices, defaultSampler, build.materials);
 
         constexpr float kMaxF = std::numeric_limits<float>::max();
@@ -646,7 +651,8 @@ namespace Arcueid::Scene {
         std::cout << "[Model] Textures uploaded: " << validTextures << " / " << asset.images.size()
                   << " | Materials: " << build.materials.size() << "\n";
 
-        UploadBuffers(device, queue, descriptorManager, build, instances);
+        UploadBuffers(device, descriptorManager, uploadBatch, build, instances);
+        uploadBatch.SubmitAndWait();
     }
 
     void Model::InitializeFromGeometry(ID3D12Device10* device, DX12CommandQueue* queue,
@@ -690,11 +696,16 @@ namespace Arcueid::Scene {
             m_boundsMax.z = std::max(m_boundsMax.z, v.position[2]);
         }
 
-        UploadBuffers(device, queue, descriptorManager, build, instances);
+        DX12UploadBatch uploadBatch;
+        uploadBatch.Initialize(device, queue, descriptorManager);
+        uploadBatch.Begin();
+        UploadBuffers(device, descriptorManager, uploadBatch, build, instances);
+        uploadBatch.SubmitAndWait();
     }
 
-    void Model::UploadBuffers(ID3D12Device10* device, DX12CommandQueue* queue, DX12DescriptorManager* descriptorManager,
-                              const BuildData& build, const std::vector<InstanceData>& instances) {
+    void Model::UploadBuffers(ID3D12Device10* device, DX12DescriptorManager* descriptorManager,
+                              DX12UploadBatch& uploadBatch, const BuildData& build,
+                              const std::vector<InstanceData>& instances) {
 
         m_totalMeshletCount = static_cast<uint32_t>(build.meshlets.size());
 
@@ -702,7 +713,7 @@ namespace Arcueid::Scene {
             dst.Initialize(
                 device, descriptorManager,
                 {.usage = BufferUsage::Default, .sizeInBytes = sizeInBytes, .stride = stride, .createSRV = true});
-            dst.UploadToGPU(device, queue, data, sizeInBytes);
+            uploadBatch.UploadBuffer(dst, data, sizeInBytes);
         };
 
         upload(m_vertexBuffer, build.vertices.data(), build.vertices.size() * sizeof(Vertex), sizeof(Vertex));

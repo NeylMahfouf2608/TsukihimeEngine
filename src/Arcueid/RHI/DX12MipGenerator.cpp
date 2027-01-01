@@ -3,6 +3,7 @@
 #include "DX12DescriptorManager.h"
 #include "DX12ShaderCompiler.h"
 #include "DX12Texture.h"
+#include "DX12UploadBatch.h"
 #include <algorithm>
 #include <stdexcept>
 #include <vector>
@@ -87,37 +88,34 @@ namespace Arcueid::RHI::DX12 {
         m_descManager = nullptr;
     }
 
-    void DX12MipmapGenerator::Generate(ID3D12Device10* device, DX12CommandQueue* queue,
-                                       DX12DescriptorManager* descriptorManager, DX12Texture& texture) const {
-
+    void DX12MipmapGenerator::RecordGenerate(ID3D12Device10* device, ID3D12GraphicsCommandList7* cmd,
+                                             DX12DescriptorManager* descriptorManager, DX12Texture& texture,
+                                             std::vector<uint32_t>& outTempUAVs) const {
         const uint32_t mipCount = texture.GetMipLevels();
         if (mipCount <= 1) {
             return;
         }
 
-        std::vector<DescriptorHandle> uavHandles;
-        uavHandles.reserve(mipCount - 1);
+        const size_t firstUavOffset = outTempUAVs.size();
+        outTempUAVs.reserve(firstUavOffset + (mipCount - 1));
         const DXGI_FORMAT uavFormat = ToUAVFormat(texture.GetFormat());
 
         for (uint32_t mip = 1; mip < mipCount; ++mip) {
             DescriptorHandle h = descriptorManager->Allocate(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
+            if (!h.IsValid()) {
+                throw std::runtime_error("Failed to allocate temporary UAV for mipmap generation.");
+            }
             D3D12_UNORDERED_ACCESS_VIEW_DESC uavDesc{};
             uavDesc.Format = uavFormat;
             uavDesc.ViewDimension = D3D12_UAV_DIMENSION_TEXTURE2D;
             uavDesc.Texture2D.MipSlice = mip;
             device->CreateUnorderedAccessView(texture.GetResource(), nullptr, &uavDesc, h.cpuHandle);
-            uavHandles.push_back(h);
+            outTempUAVs.push_back(h.index);
         }
 
-        Microsoft::WRL::ComPtr<ID3D12CommandAllocator> alloc;
-        Microsoft::WRL::ComPtr<ID3D12GraphicsCommandList7> cmd;
-        device->CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT, IID_PPV_ARGS(&alloc));
-        device->CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_DIRECT, alloc.Get(), m_pso.Get(), IID_PPV_ARGS(&cmd));
-
-        ID3D12DescriptorHeap* heaps[] = {descriptorManager->GetHeap(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV),
-                                         descriptorManager->GetHeap(D3D12_DESCRIPTOR_HEAP_TYPE_SAMPLER)};
-        cmd->SetDescriptorHeaps(2, heaps);
+        descriptorManager->BindShaderVisibleHeaps(cmd);
         cmd->SetComputeRootSignature(m_rootSignature.Get());
+        cmd->SetPipelineState(m_pso.Get());
 
         // Transition mips 1..N-1 : COMMON -> UNORDERED_ACCESS
         D3D12_TEXTURE_BARRIER toUav{};
@@ -145,7 +143,7 @@ namespace Arcueid::RHI::DX12 {
 
             MipConstants c{};
             c.srcTexIndex = texture.GetSRVIndex();
-            c.dstTexIndex = uavHandles[dstMip - 1].index;
+            c.dstTexIndex = outTempUAVs[firstUavOffset + (dstMip - 1)];
             c.samplerIndex = m_linearClampSampler;
             c.srcMipLevel = srcMip;
             c.dstWidth = dstW;
@@ -168,14 +166,14 @@ namespace Arcueid::RHI::DX12 {
             group.pTextureBarriers = &uavToSrv;
             cmd->Barrier(1, &group);
         }
+    }
 
-        cmd->Close();
-        ID3D12CommandList* lists[] = {cmd.Get()};
-        queue->GetD3D12Queue()->ExecuteCommandLists(1, lists);
-        queue->Flush();
-
-        for (const auto& h : uavHandles) {
-            descriptorManager->ReleaseImmediate(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV, h.index);
-        }
+    void DX12MipmapGenerator::Generate(ID3D12Device10* device, DX12CommandQueue* queue,
+                                       DX12DescriptorManager* descriptorManager, DX12Texture& texture) const {
+        DX12UploadBatch batch;
+        batch.Initialize(device, queue, descriptorManager);
+        batch.Begin();
+        batch.GenerateMips(*this, texture);
+        batch.SubmitAndWait();
     }
 } // namespace Arcueid::RHI::DX12

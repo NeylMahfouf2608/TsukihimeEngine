@@ -3,6 +3,7 @@
 #include <directx/d3d12.h>
 #include <wrl/client.h>
 #include <cstdint>
+#include <vector>   
 
 namespace Arcueid::RHI::DX12 {
     class DX12CommandQueue;
@@ -21,6 +22,10 @@ namespace Arcueid::RHI::DX12 {
                         const DX12ShaderCompiler& shaderCompiler);
 
         void Shutdown() noexcept;
+
+        void RecordGenerate(ID3D12Device10* device, ID3D12GraphicsCommandList7* cmd,
+                            DX12DescriptorManager* descriptorManager, DX12Texture& texture,
+                            std::vector<uint32_t>& outTempUAVs) const;
 
         void Generate(ID3D12Device10* device, DX12CommandQueue* queue, DX12DescriptorManager* descriptorManager,
                       DX12Texture& texture) const;

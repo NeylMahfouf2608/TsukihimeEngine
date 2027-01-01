@@ -11,6 +11,10 @@
 
 struct meshopt_Meshlet;
 
+namespace Arcueid::RHI::DX12 {
+    class DX12UploadBatch;
+}
+
 namespace Arcueid::Scene {
 
     struct SubMesh {
@@ -82,8 +86,8 @@ namespace Arcueid::Scene {
         static SubMesh AppendPrimitiveMeshlets(BuildData& build, std::span<const Vertex> primVertices,
                                                std::span<const uint32_t> primIndices, uint32_t materialIndex);
 
-        void UploadBuffers(ID3D12Device10* device, RHI::DX12::DX12CommandQueue* queue,
-                           RHI::DX12::DX12DescriptorManager* descriptorManager, const BuildData& build,
+        void UploadBuffers(ID3D12Device10* device, RHI::DX12::DX12DescriptorManager* descriptorManager,
+                           RHI::DX12::DX12UploadBatch& uploadBatch, const BuildData& build,
                            const std::vector<InstanceData>& instances);
 
         RHI::DX12::DX12Buffer m_vertexBuffer;

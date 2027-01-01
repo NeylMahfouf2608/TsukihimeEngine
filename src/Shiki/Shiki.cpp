@@ -149,9 +149,17 @@ int main(int argc, char** argv) {
         mipGen.Initialize(device.GetD3D12Device(), &descriptorManager, shaderCompiler);
 
         Model sceneModel;
+        std::filesystem::path modelPath;
         if (argc > 1 && std::filesystem::exists(argv[1])) {
-            sceneModel.LoadFromGLTF(device.GetD3D12Device(), &directQueue, &descriptorManager, argv[1], mipGen);
-            std::cout << "[Shiki] Loaded glTF: " << argv[1] << " (" << sceneModel.GetDrawItems().size()
+            modelPath = argv[1];
+        } else if (const auto defaultModel = exeDir / "assets" / "DamagedHelmet.glb";
+                   std::filesystem::exists(defaultModel)) {
+            modelPath = defaultModel;
+        }
+
+        if (!modelPath.empty()) {
+            sceneModel.LoadFromGLTF(device.GetD3D12Device(), &directQueue, &descriptorManager, modelPath, mipGen);
+            std::cout << "[Shiki] Loaded glTF: " << modelPath.string() << " (" << sceneModel.GetDrawItems().size()
                       << " submeshes, " << sceneModel.GetTotalMeshletCount() << " meshlets)\n";
         } else {
             std::vector<Vertex> sphereVertices;
@@ -192,7 +200,7 @@ int main(int argc, char** argv) {
 
         auto lastFrameTime = std::chrono::steady_clock::now();
 
-        bool debugMeshlets = true;
+        bool debugMeshlets = false;
         bool prevMKeyDown = false;
 
         bool freezeCulling = false;

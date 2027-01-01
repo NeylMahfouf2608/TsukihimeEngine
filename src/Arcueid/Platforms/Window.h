@@ -33,7 +33,7 @@ namespace Arcueid::Platform {
         [[nodiscard]] bool ConsumeResize() noexcept;
         [[nodiscard]] bool IsKeyDown(int key) const noexcept;
         [[nodiscard]] bool IsMouseButtonDown(int button) const noexcept;
-        [[nodiscard]] void GetMouseDelta(float& outDeltaX, float& outDeltaY) const noexcept;
+        void GetMouseDelta(float& outDeltaX, float& outDeltaY) const noexcept;
         void SetCursorLocked(bool locked) noexcept;
 
     private:

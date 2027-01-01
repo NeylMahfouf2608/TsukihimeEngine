@@ -8,6 +8,7 @@
 #include "Arcueid/RHI/DX12Texture.h"
 #include "Arcueid/RHI/DX12MipGenerator.h"
 #include "Arcueid/Scene/Mesh.h"
+#include "Arcueid/RHI/DX12UploadBatch.h"
 #include <meshoptimizer.h>
 #include <cstdlib>
 #include <vector>
@@ -154,7 +155,7 @@ TEST_CASE("Benchmark: GPU texture upload + mipmap generation (1024x1024)", "[.][
 
     DX12DescriptorManager descriptors;
     descriptors.Initialize(device.GetD3D12Device(),
-                           {.maxResources = 256, .maxSamplers = 16, .maxRTVs = 8, .maxDSVs = 4});
+                           {.maxResources = 512, .maxSamplers = 16, .maxRTVs = 8, .maxDSVs = 4});
 
     DX12ShaderCompiler compiler;
     compiler.Initialize();
@@ -163,25 +164,52 @@ TEST_CASE("Benchmark: GPU texture upload + mipmap generation (1024x1024)", "[.][
     DX12MipmapGenerator mipGen;
     mipGen.Initialize(device.GetD3D12Device(), &descriptors, compiler);
 
+    DX12UploadBatch uploadBatch;
+    uploadBatch.Initialize(device.GetD3D12Device(), &queue, &descriptors);
+
     constexpr uint32_t kSize = 1024;
+    constexpr uint32_t kTextureCount = 16;
     std::vector<uint8_t> pixels(kSize * kSize * 4, 180);
 
-    BENCHMARK_ADVANCED("Create + Upload + GenerateMips 1024x1024 RGBA8")(Catch::Benchmark::Chronometer meter) {
+    const TextureDesc texDesc{.width = kSize,
+                              .height = kSize,
+                              .mipLevels = 0,
+                              .format = DXGI_FORMAT_R8G8B8A8_UNORM_SRGB,
+                              .flags = D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS,
+                              .createSRV = true};
+
+    BENCHMARK_ADVANCED("One-shot: 16x (Create + Upload + GenerateMips 1024x1024)")(
+        Catch::Benchmark::Chronometer meter) {
         meter.measure([&] {
-            DX12Texture tex;
-            tex.Initialize(device.GetD3D12Device(), &descriptors,
-                           {.width = kSize,
-                            .height = kSize,
-                            .mipLevels = 0,
-                            .format = DXGI_FORMAT_R8G8B8A8_UNORM_SRGB,
-                            .flags = D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS,
-                            .createSRV = true});
-            tex.UploadToGPU(device.GetD3D12Device(), &queue, pixels.data(), 4);
-            mipGen.Generate(device.GetD3D12Device(), &queue, &descriptors, tex);
-            return tex.GetMipLevels();
+            std::vector<DX12Texture> textures(kTextureCount);
+            uint32_t totalMips = 0;
+            for (auto& tex : textures) {
+                tex.Initialize(device.GetD3D12Device(), &descriptors, texDesc);
+                tex.UploadToGPU(device.GetD3D12Device(), &queue, pixels.data(), 4);
+                mipGen.Generate(device.GetD3D12Device(), &queue, &descriptors, tex);
+                totalMips += tex.GetMipLevels();
+            }
+            return totalMips;
         });
     };
 
+    BENCHMARK_ADVANCED("Batched: 16x (Create + Upload + GenerateMips 1024x1024)")(Catch::Benchmark::Chronometer meter) {
+        meter.measure([&] {
+            std::vector<DX12Texture> textures(kTextureCount);
+            uint32_t totalMips = 0;
+            uploadBatch.Begin();
+            for (auto& tex : textures) {
+                tex.Initialize(device.GetD3D12Device(), &descriptors, texDesc);
+                uploadBatch.UploadTexture(tex, pixels.data(), 4);
+                uploadBatch.GenerateMips(mipGen, tex);
+                totalMips += tex.GetMipLevels();
+            }
+            uploadBatch.SubmitAndWait();
+            return totalMips;
+        });
+    };
+
+    uploadBatch.Shutdown();
     mipGen.Shutdown();
     compiler.Shutdown();
     descriptors.Shutdown();

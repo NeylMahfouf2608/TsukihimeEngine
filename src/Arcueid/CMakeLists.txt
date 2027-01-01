@@ -34,7 +34,7 @@ add_library(Arcueid STATIC
     Scene/Model.h
     Scene/Model.cpp
     Scene/stb_imageImpl.cpp
-)
+ "RHI/DX12UploadBatch.h" "RHI/DX12UploadBatch.cpp")
 
 target_include_directories(Arcueid
     PUBLIC
